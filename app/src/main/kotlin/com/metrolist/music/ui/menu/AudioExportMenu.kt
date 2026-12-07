@@ -11,13 +11,18 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -34,16 +40,23 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metrolist.music.LocalDownloadUtil
 import com.metrolist.music.R
+import com.metrolist.music.constants.AudioExportFormatKey
 import com.metrolist.music.models.MediaMetadata
 import com.metrolist.music.playback.AudioExportError
 import com.metrolist.music.playback.AudioExportException
+import com.metrolist.music.playback.AudioExportFormat
+import com.metrolist.music.playback.AudioExportFormatChoice
 import com.metrolist.music.playback.PreparedAudioExport
+import com.metrolist.music.playback.isMp3EncoderAvailable
 import com.metrolist.music.playback.resolveExportOutputFormat
 import com.metrolist.music.playback.suggestedAudioFileName
 import com.metrolist.music.ui.component.DefaultDialog
 import com.metrolist.music.ui.component.Material3MenuItemData
+import com.metrolist.music.utils.rememberEnumPreference
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class AudioExportPhase {
     PREPARING,
@@ -93,6 +106,30 @@ fun AudioExportDialog(
     val audioExports by downloadUtil.audioExports
         .collectAsStateWithLifecycle(initialValue = emptyMap())
     val exportState = audioExports[mediaMetadata.id]
+    // The user's saved format choice, remembered across exports. MP3
+    // needs a vendor encoder Android does not ship: on phones without
+    // one it is shown disabled and the export falls back to M4A.
+    var formatChoice by rememberEnumPreference(
+        AudioExportFormatKey,
+        AudioExportFormatChoice.M4A,
+    )
+    var mp3Available by remember { mutableStateOf(true) }
+    // MediaCodecList queries the media service: do it off the main
+    // thread, once, instead of during composition.
+    LaunchedEffect(Unit) {
+        mp3Available = withContext(Dispatchers.Default) { isMp3EncoderAvailable() }
+    }
+    val effectiveChoice =
+        if (formatChoice == AudioExportFormatChoice.MP3 && !mp3Available) {
+            AudioExportFormatChoice.M4A
+        } else {
+            formatChoice
+        }
+
+    /** The format the file will actually be saved in, for the current choice. */
+    fun currentOutputFormat(): AudioExportFormat? =
+        exportState?.outputFormat
+            ?: prepared?.format?.let { resolveExportOutputFormat(it, effectiveChoice) }
 
     fun startExportToUri(uri: Uri) {
         phase = AudioExportPhase.EXPORTING
@@ -136,9 +173,9 @@ fun AudioExportDialog(
     fun chooseLocation() {
         val current = prepared ?: return
         // The file picker is shown the format the file will actually be
-        // saved in: a WebM song is transcoded to M4A, so the suggested
-        // name ends in .m4a instead of .webm.
-        val outputFormat = resolveExportOutputFormat(current.format)
+        // saved in: a WebM song saved as M4A gets a .m4a name, as MP3 a
+        // .mp3 name, and as Original it keeps its .webm.
+        val outputFormat = resolveExportOutputFormat(current.format, effectiveChoice)
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = outputFormat.mimeType
@@ -161,7 +198,7 @@ fun AudioExportDialog(
 
     fun openSavedFile() {
         val uri = savedUri ?: return
-        val mime = prepared?.format?.let(::resolveExportOutputFormat)?.mimeType ?: "audio/*"
+        val mime = currentOutputFormat()?.mimeType ?: "audio/*"
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -273,7 +310,61 @@ fun AudioExportDialog(
                 AudioExportPhase.READY -> {
                     val current = prepared
                     if (current != null) {
-                        val outputFormat = resolveExportOutputFormat(current.format)
+                        val outputFormat = resolveExportOutputFormat(current.format, effectiveChoice)
+                        Text(
+                            text = stringResource(R.string.audio_export_format),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        AudioExportFormatChoice.entries.forEach { choice ->
+                            val enabled =
+                                choice != AudioExportFormatChoice.MP3 || mp3Available
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = enabled) { formatChoice = choice }
+                                    .padding(vertical = 8.dp),
+                            ) {
+                                RadioButton(
+                                    selected = effectiveChoice == choice,
+                                    onClick = null,
+                                    enabled = enabled,
+                                )
+                                Column(
+                                    modifier = Modifier.padding(start = 12.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            when (choice) {
+                                                AudioExportFormatChoice.ORIGINAL ->
+                                                    R.string.audio_format_original
+                                                AudioExportFormatChoice.M4A ->
+                                                    R.string.audio_format_m4a
+                                                AudioExportFormatChoice.MP3 ->
+                                                    R.string.audio_format_mp3
+                                            },
+                                        ),
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            when {
+                                                choice == AudioExportFormatChoice.MP3 && !mp3Available ->
+                                                    R.string.audio_format_mp3_unavailable
+                                                choice == AudioExportFormatChoice.ORIGINAL ->
+                                                    R.string.audio_format_original_desc
+                                                choice == AudioExportFormatChoice.M4A ->
+                                                    R.string.audio_format_m4a_desc
+                                                else -> R.string.audio_format_mp3_desc
+                                            },
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = suggestedAudioFileName(
                                 artists = mediaMetadata.artists.map { it.name },
@@ -305,14 +396,22 @@ fun AudioExportDialog(
                     }
                 }
                 AudioExportPhase.DONE -> {
-                    val current = prepared
-                    if (current != null) {
+                    val outputFormat = currentOutputFormat()
+                    if (outputFormat != null) {
                         Text(
                             text = suggestedAudioFileName(
                                 artists = mediaMetadata.artists.map { it.name },
                                 title = mediaMetadata.title,
-                                format = resolveExportOutputFormat(current.format),
+                                format = outputFormat,
                             ),
+                        )
+                    }
+                    if (exportState?.mp3FallbackToM4a == true) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.audio_format_mp3_fallback),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }

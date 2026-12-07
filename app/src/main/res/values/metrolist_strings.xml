@@ -447,6 +447,15 @@
     <string name="audio_save_network_error">Check your connection and try again</string>
     <string name="audio_save_cancelled">Audio save cancelled</string>
     <string name="audio_save_unknown_error">Something went wrong while saving the audio</string>
+    <string name="audio_export_format">Format</string>
+    <string name="audio_format_original">Original (best quality)</string>
+    <string name="audio_format_original_desc">Saved exactly as streamed, no quality lost</string>
+    <string name="audio_format_m4a">M4A (compatible)</string>
+    <string name="audio_format_m4a_desc">Converted to AAC, plays in most apps</string>
+    <string name="audio_format_mp3">MP3</string>
+    <string name="audio_format_mp3_desc">Converted to MP3, plays everywhere</string>
+    <string name="audio_format_mp3_unavailable">MP3 isn\'t available on this phone</string>
+    <string name="audio_format_mp3_fallback">This phone can\'t encode MP3, so it was saved as M4A instead</string>
     <string name="add_to_playlist_desc">Add to a playlist</string>
     <string name="refetch_desc">Refresh metadata from YouTube Music</string>
     <string name="share_desc">Share a link to this item</string>

@@ -44,6 +44,10 @@ data class AudioExportState(
     val totalBytes: Long? = null,
     val outputUri: Uri? = null,
     val error: AudioExportError? = null,
+    /** The format the saved file is actually in; null until the export finishes. */
+    val outputFormat: AudioExportFormat? = null,
+    /** True when MP3 was chosen but the phone has no MP3 encoder, so M4A was saved instead. */
+    val mp3FallbackToM4a: Boolean = false,
 )
 
 /** A resolved audio source, ready to be copied to a user-chosen destination. */
@@ -142,25 +146,81 @@ fun isSupportedAudioMediaStoreMime(mimeType: String): Boolean =
 /** The M4A (AAC in an MP4 container) "Save audio as file" produces by transcoding. */
 val M4A_EXPORT_FORMAT = AudioExportFormat(mimeType = "audio/mp4", extension = "m4a")
 
+/** The MP3 "Save audio as file" produces by transcoding. */
+val MP3_EXPORT_FORMAT = AudioExportFormat(mimeType = "audio/mpeg", extension = "mp3")
+
+/**
+ * What "Save audio as file" should save. Stored in DataStore under
+ * [com.metrolist.music.constants.AudioExportFormatKey], so the choice
+ * survives app restarts and applies to both "Save to Downloads" and
+ * "Choose location".
+ */
+enum class AudioExportFormatChoice {
+    /** Save the stream exactly as it arrives: no re-encode, no quality lost. */
+    ORIGINAL,
+
+    /** Transcode to AAC in an MP4 container (.m4a) when the source needs it. */
+    M4A,
+
+    /** Transcode to MP3 when the source needs it. */
+    MP3,
+    ;
+
+    companion object {
+        /** Unknown or missing stored values fall back to M4A, the previous behaviour. */
+        fun fromStoredName(name: String?): AudioExportFormatChoice =
+            entries.find { it.name == name } ?: M4A
+    }
+}
+
 /**
  * Whether saving [format] as-is would leave the user with a file most
  * players cannot open. Opus arrives in WebM or Ogg — containers Android
  * plays fine, but many music players, car stereos and other phones do
- * not. Those are transcoded to M4A (AAC) instead. MP3, M4A, FLAC and
- * raw AAC are already in a widely playable container and are saved
+ * not. Those are transcoded to the chosen format instead. MP3, M4A, FLAC
+ * and raw AAC are already in a widely playable container and are saved
  * unchanged, with no quality lost to a pointless re-encode.
+ *
+ * A lossless FLAC source is transcoded to the chosen format too: that is
+ * a real conversion the user asked for, not a lossy-to-lossy re-encode.
+ * A lossy source in a different container (MP3 when M4A was chosen, or
+ * M4A when MP3 was chosen) is kept as-is instead — re-encoding lossy
+ * audio into another lossy codec only throws quality away.
  */
+fun needsAudioTranscoding(
+    format: AudioExportFormat,
+    choice: AudioExportFormatChoice,
+): Boolean = resolveExportOutputFormat(format, choice) != format
+
+/** Previous behaviour: transcode to M4A. Kept for existing callers and tests. */
 fun needsAudioTranscoding(format: AudioExportFormat): Boolean =
-    format.extension == "webm" || format.extension == "ogg"
+    needsAudioTranscoding(format, AudioExportFormatChoice.M4A)
 
 /**
- * The format a saved file will actually be in: M4A when [format] needs
- * transcoding, otherwise [format] itself. Pure, so the menu can show the
- * real output name before the user picks a location, and the download
- * path can pick the right MediaStore collection for it.
+ * The format a saved file will actually be in, given the user's [choice].
+ * Pure, so the menu can show the real output name before the user picks
+ * a location, and the download path can pick the right MediaStore
+ * collection for it.
  */
+fun resolveExportOutputFormat(
+    format: AudioExportFormat,
+    choice: AudioExportFormatChoice,
+): AudioExportFormat {
+    if (choice == AudioExportFormatChoice.ORIGINAL) return format
+    val target =
+        if (choice == AudioExportFormatChoice.M4A) M4A_EXPORT_FORMAT else MP3_EXPORT_FORMAT
+    return when {
+        format == target -> format
+        format.extension == "webm" ||
+            format.extension == "ogg" ||
+            format.extension == "flac" -> target
+        else -> format
+    }
+}
+
+/** Previous behaviour: transcode to M4A. Kept for existing callers and tests. */
 fun resolveExportOutputFormat(format: AudioExportFormat): AudioExportFormat =
-    if (needsAudioTranscoding(format)) M4A_EXPORT_FORMAT else format
+    resolveExportOutputFormat(format, AudioExportFormatChoice.M4A)
 
 /** Removes characters a filesystem / MediaStore display name cannot contain. */
 fun sanitizeAudioFileName(name: String): String {

@@ -114,6 +114,9 @@ val AudioQualityKey = stringPreferencesKey("audioQuality")
 
 val DownloadQualityKey = stringPreferencesKey("downloadQuality")
 
+/** "Save audio as file" output format: ORIGINAL, M4A or MP3 (see AudioExportFormatChoice). */
+val AudioExportFormatKey = stringPreferencesKey("audioExportFormat")
+
 enum class AudioQuality {
     AUTO,
     LOW,

@@ -8,6 +8,7 @@ package com.metrolist.music.playback
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
@@ -22,14 +23,34 @@ import kotlin.math.min
 /** AAC bitrate for transcoded exports: transparent for music at this rate. */
 private const val AAC_BIT_RATE = 256_000
 
+/** MP3 bitrate for transcoded exports: near-transparent for music. */
+private const val MP3_BIT_RATE = 192_000
+
 private const val CODEC_TIMEOUT_US = 10_000L
+
+/**
+ * Whether this phone has a hardware or software MP3 encoder. Android
+ * ships no MP3 encoder in the framework — AOSP has none — so this is
+ * only true on devices whose vendor (e.g. Qualcomm, Samsung) bundles
+ * one. Callers must fall back to M4A when this is false, never fail
+ * the export or ship a file that is not really MP3.
+ */
+fun isMp3EncoderAvailable(): Boolean =
+    runCatching {
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+            info.isEncoder &&
+                info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_AUDIO_MPEG, ignoreCase = true) }
+        }
+    }.getOrDefault(false)
 
 /**
  * Transcodes [inputFile] (Opus in WebM/Ogg, or any audio MediaExtractor
  * can read) to an AAC-in-MP4 file at [outputFile], using only framework
  * APIs — MediaExtractor, MediaCodec and MediaMuxer — so there is no new
  * dependency and no native library to ship. Android has no framework MP3
- * encoder, which is why the output is M4A (AAC) rather than MP3.
+ * encoder, so MP3 exports use the device vendor's encoder when one
+ * exists ([transcodeAudioToMp3]) and fall back to this M4A path when it
+ * does not.
  *
  * Done in two phases — decode the whole input to a temporary PCM file,
  * then encode that PCM to AAC — so the decoder and encoder never have
@@ -63,6 +84,135 @@ suspend fun transcodeAudioToM4a(
         throw error
     } finally {
         runCatching { pcmFile.delete() }
+    }
+}
+
+/**
+ * Transcodes [inputFile] (Opus in WebM/Ogg, or any audio MediaExtractor
+ * can read) to an MP3 file at [outputFile], using only framework APIs:
+ * the input is decoded to PCM with MediaCodec and re-encoded with the
+ * device's MP3 encoder, if it has one. Throws when there is no MP3
+ * encoder — call [isMp3EncoderAvailable] first, and fall back to M4A
+ * instead of failing the export. A partially written [outputFile] is
+ * deleted before throwing; the temporary PCM file is always deleted.
+ *
+ * No ffmpeg/LAME dependency is used on purpose: the ffmpeg-kit audio
+ * package would add tens of MB of native libraries for all four ABIs
+ * to a 22 MB app, the original library is retired, and its 6.0 native
+ * libraries predate Android's 16 KB page-size requirement.
+ */
+suspend fun transcodeAudioToMp3(
+    inputFile: File,
+    outputFile: File,
+) {
+    if (!isMp3EncoderAvailable()) {
+        throw IOException("No MP3 encoder on this device")
+    }
+    val pcmFile = File.createTempFile("transcode-", ".pcm", outputFile.parentFile)
+    try {
+        val (sampleRate, channelCount) = decodeToPcm(inputFile, pcmFile)
+        encodePcmToMp3(pcmFile, outputFile, sampleRate, channelCount)
+        if (outputFile.length() <= 0L) {
+            throw IOException("Transcoded MP3 is empty")
+        }
+    } catch (error: Exception) {
+        runCatching { outputFile.delete() }
+        throw error
+    } finally {
+        runCatching { pcmFile.delete() }
+    }
+}
+
+/**
+ * Encodes the 16-bit PCM in [pcmFile] to MP3 at [outputFile]. Unlike
+ * M4A, MP3 needs no muxer: the encoder emits raw MP3 frames, which are
+ * written straight to the file. Codec-config buffers (if any) are
+ * skipped, since they are not audio frames.
+ */
+private suspend fun encodePcmToMp3(
+    pcmFile: File,
+    outputFile: File,
+    sampleRate: Int,
+    channelCount: Int,
+) {
+    val encoderFormat =
+        MediaFormat.createAudioFormat(
+            MediaFormat.MIMETYPE_AUDIO_MPEG,
+            sampleRate,
+            channelCount,
+        ).apply {
+            setInteger(MediaFormat.KEY_BIT_RATE, MP3_BIT_RATE)
+        }
+    val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_MPEG)
+    encoder.configure(encoderFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+    encoder.start()
+    val bufferInfo = MediaCodec.BufferInfo()
+    val bytesPerFrame = channelCount * 2
+    try {
+        FileInputStream(pcmFile).use { pcmIn ->
+            FileOutputStream(outputFile).use { mp3Out ->
+                var fedInputEos = false
+                var sawOutputEos = false
+                var framesFed = 0L
+                // Read whole frames only, so presentation timestamps stay exact.
+                val readBuffer = ByteArray(DEFAULT_BUFFER_SIZE * 4)
+                while (!sawOutputEos) {
+                    coroutineContext.ensureActive()
+                    if (!fedInputEos) {
+                        val inIndex = encoder.dequeueInputBuffer(CODEC_TIMEOUT_US)
+                        if (inIndex >= 0) {
+                            val inputBuffer = encoder.getInputBuffer(inIndex)!!
+                            val capacityFrames = inputBuffer.capacity() / bytesPerFrame
+                            val toRead =
+                                min(readBuffer.size / bytesPerFrame, capacityFrames) * bytesPerFrame
+                            val read = readFully(pcmIn, readBuffer, toRead)
+                            if (read <= 0) {
+                                encoder.queueInputBuffer(
+                                    inIndex, 0, 0,
+                                    framesFed * 1_000_000L / sampleRate,
+                                    MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+                                )
+                                fedInputEos = true
+                            } else {
+                                inputBuffer.clear()
+                                inputBuffer.put(readBuffer, 0, read)
+                                encoder.queueInputBuffer(
+                                    inIndex, 0, read,
+                                    framesFed * 1_000_000L / sampleRate,
+                                    0,
+                                )
+                                framesFed += read / bytesPerFrame
+                            }
+                        }
+                    }
+                    val outIndex = encoder.dequeueOutputBuffer(bufferInfo, CODEC_TIMEOUT_US)
+                    when {
+                        outIndex >= 0 -> {
+                            val outputBuffer = encoder.getOutputBuffer(outIndex)!!
+                            val isCodecConfig =
+                                bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+                            if (!isCodecConfig && bufferInfo.size > 0) {
+                                val chunk = ByteArray(bufferInfo.size)
+                                outputBuffer.position(bufferInfo.offset)
+                                outputBuffer.limit(bufferInfo.offset + bufferInfo.size)
+                                outputBuffer.get(chunk)
+                                mp3Out.write(chunk)
+                            }
+                            if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
+                                sawOutputEos = true
+                            }
+                            encoder.releaseOutputBuffer(outIndex, false)
+                        }
+                        outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            // No muxer to configure for raw MP3 output.
+                        }
+                    }
+                }
+            }
+        }
+    } finally {
+        runCatching { encoder.stop() }
+        runCatching { encoder.release() }
     }
 }
 

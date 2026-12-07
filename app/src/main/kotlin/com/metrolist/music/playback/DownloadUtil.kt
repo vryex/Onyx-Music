@@ -32,6 +32,7 @@ import coil3.request.ImageRequest
 import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.SongItem
 import com.metrolist.innertubex.extraction.ContentHints
+import com.metrolist.music.constants.AudioExportFormatKey
 import com.metrolist.music.constants.AudioQuality
 import com.metrolist.music.constants.DownloadQualityKey
 import com.metrolist.music.db.MusicDatabase
@@ -89,6 +90,11 @@ constructor(
     private val TAG = "DownloadUtil"
     private val connectivityManager = context.getSystemService<ConnectivityManager>()!!
     private val audioQuality by enumPreference(context, DownloadQualityKey, AudioQuality.AUTO)
+    private val exportFormatChoice by enumPreference(
+        context,
+        AudioExportFormatKey,
+        AudioExportFormatChoice.M4A,
+    )
     private val songUrlCache = StreamUrlCache()
     private val streamHttpClient =
         OkHttpClient.Builder()
@@ -561,11 +567,13 @@ constructor(
 
     /**
      * Saves a copy straight to Downloads. The audio is materialized and
-     * transcoded to M4A first, so the file name, MIME type and MediaStore
-     * collection match the file that is actually written: a WebM song
-     * lands as `Music/Sonet/<Artist> - <Title>.m4a` in the shared audio
-     * collection, not as a `.webm` in Downloads. The entry stays pending
-     * (invisible in Files) until the copy is complete and validated.
+     * transcoded to the user's chosen format first, so the file name,
+     * MIME type and MediaStore collection match the file that is
+     * actually written: a WebM song saved as M4A lands as
+     * `Music/Sonet/<Artist> - <Title>.m4a` in the shared audio
+     * collection, while "Original" keeps it as a `.webm` in Downloads.
+     * The entry stays pending (invisible in Files) until the copy is
+     * complete and validated.
      */
     suspend fun exportAudioToDownloads(mediaMetadata: MediaMetadata): Result<Uri> =
         withContext(Dispatchers.IO) {
@@ -669,8 +677,10 @@ constructor(
     /** A prepared export written to a temporary file, ready to be copied to its destination. */
     private data class MaterializedExport(
         val file: File,
-        /** The format [file] is actually in: M4A when the source was transcoded. */
+        /** The format [file] is actually in: M4A/MP3 when the source was transcoded. */
         val format: AudioExportFormat,
+        /** True when MP3 was chosen but the phone has no MP3 encoder, so M4A was saved instead. */
+        val mp3FallbackToM4a: Boolean = false,
     ) {
         fun cleanup() {
             runCatching { file.delete() }
@@ -678,16 +688,20 @@ constructor(
     }
 
     /**
-     * Copies the prepared audio to a temporary file and, when the source
-     * format needs it (Opus in WebM/Ogg), transcodes it to M4A. The
-     * returned file is the one the destination receives, and [MaterializedExport.format]
-     * says what it is — so callers can name it and pick its MediaStore
-     * collection before writing anything to the destination.
+     * Copies the prepared audio to a temporary file and, when the user's
+     * format choice requires it, transcodes it: Opus in WebM/Ogg (and
+     * FLAC) to the chosen M4A or MP3. The returned file is the one the
+     * destination receives, and [MaterializedExport.format] says what it
+     * is — so callers can name it and pick its MediaStore collection
+     * before writing anything to the destination.
      *
      * A failed transcode never fails the export: the original file is
      * kept instead (a WebM in Downloads, as before), and the failure is
-     * only logged. Materializing itself failing (network, no space) is
-     * reported as a failure, exactly like a failed copy used to be.
+     * only logged. MP3 chosen on a phone without an MP3 encoder falls
+     * back to M4A instead of failing, and the fallback is reported in
+     * [MaterializedExport.mp3FallbackToM4a] so the UI can tell the user.
+     * Materializing itself failing (network, no space) is reported as a
+     * failure, exactly like a failed copy used to be.
      * While transcoding, progress is reported as indeterminate — the
      * output size is not known up front — so the UI shows a spinner
      * instead of a frozen bar.
@@ -730,30 +744,42 @@ constructor(
                     )
                 }
             }
-            if (!needsAudioTranscoding(prepared.format)) {
+            val targetFormat = resolveExportOutputFormat(prepared.format, exportFormatChoice)
+            if (targetFormat == prepared.format) {
                 return Result.success(MaterializedExport(sourceFile, prepared.format))
             }
+            // MP3 needs a vendor encoder Android does not ship; without
+            // one, save M4A instead of failing the export.
+            val mp3Fallback = targetFormat == MP3_EXPORT_FORMAT && !isMp3EncoderAvailable()
+            val effectiveFormat = if (mp3Fallback) M4A_EXPORT_FORMAT else targetFormat
             updateAudioExport(songId, AudioExportState(AudioExportStatus.EXPORTING))
-            val m4aFile = File(tempDir, "$songId-output-${System.nanoTime()}.m4a")
+            val outputFile =
+                File(tempDir, "$songId-output-${System.nanoTime()}.${effectiveFormat.extension}")
             // Cancellation must still cancel the export, not silently fall
             // back to the original file.
             val transcoded = try {
-                transcodeAudioToM4a(sourceFile, m4aFile)
-                m4aFile.length() > 0L
+                when (effectiveFormat) {
+                    M4A_EXPORT_FORMAT -> transcodeAudioToM4a(sourceFile, outputFile)
+                    MP3_EXPORT_FORMAT -> transcodeAudioToMp3(sourceFile, outputFile)
+                    else -> throw IOException("Unsupported export target: $effectiveFormat")
+                }
+                outputFile.length() > 0L
             } catch (error: CancellationException) {
-                runCatching { m4aFile.delete() }
+                runCatching { outputFile.delete() }
                 throw error
             } catch (error: Exception) {
                 Timber.tag(TAG).w(
                     error,
-                    "Transcoding $songId to M4A failed, keeping the original ${prepared.format.extension}",
+                    "Transcoding $songId to ${effectiveFormat.extension} failed, keeping the original ${prepared.format.extension}",
                 )
-                runCatching { m4aFile.delete() }
+                runCatching { outputFile.delete() }
                 false
             }
             return if (transcoded) {
                 runCatching { sourceFile.delete() }
-                Result.success(MaterializedExport(m4aFile, M4A_EXPORT_FORMAT))
+                Result.success(
+                    MaterializedExport(outputFile, effectiveFormat, mp3Fallback),
+                )
             } else {
                 Result.success(MaterializedExport(sourceFile, prepared.format))
             }
@@ -859,6 +885,8 @@ constructor(
                         bytesCopied = bytesCopied,
                         totalBytes = totalBytes,
                         outputUri = destinationUri,
+                        outputFormat = materialized.format,
+                        mp3FallbackToM4a = materialized.mp3FallbackToM4a,
                     ),
                 )
                 Result.success(destinationUri)

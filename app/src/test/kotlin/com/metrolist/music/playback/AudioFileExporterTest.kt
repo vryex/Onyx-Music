@@ -46,7 +46,7 @@ class AudioFileExporterTest {
     }
 
     @Test
-    fun `webm and ogg are transcoded to m4a, other formats are saved as-is`() {
+    fun `webm, ogg and flac are transcoded to m4a, other formats are saved as-is`() {
         val webm = AudioExportFormat(mimeType = "audio/webm", extension = "webm")
         val ogg = AudioExportFormat(mimeType = "audio/ogg", extension = "ogg")
         val m4a = AudioExportFormat(mimeType = "audio/mp4", extension = "m4a")
@@ -59,11 +59,11 @@ class AudioFileExporterTest {
         assertEquals(m4a, resolveExportOutputFormat(ogg))
         assertEquals(false, needsAudioTranscoding(m4a))
         assertEquals(false, needsAudioTranscoding(mp3))
-        assertEquals(false, needsAudioTranscoding(flac))
+        assertEquals(true, needsAudioTranscoding(flac))
         assertEquals(false, needsAudioTranscoding(aac))
         assertEquals(m4a, resolveExportOutputFormat(m4a))
         assertEquals(mp3, resolveExportOutputFormat(mp3))
-        assertEquals(flac, resolveExportOutputFormat(flac))
+        assertEquals(m4a, resolveExportOutputFormat(flac))
         assertEquals(aac, resolveExportOutputFormat(aac))
         // The transcoded output must be insertable into MediaStore.Audio:
         // this is what the audio/webm crash was about.
@@ -84,6 +84,107 @@ class AudioFileExporterTest {
                     AudioExportFormat(mimeType = "audio/webm", extension = "webm"),
                 ),
             ),
+        )
+    }
+
+    @Test
+    fun `format choice decides the output for a webm song`() {
+        val webm = AudioExportFormat(mimeType = "audio/webm", extension = "webm")
+        val m4a = AudioExportFormat(mimeType = "audio/mp4", extension = "m4a")
+        val mp3 = AudioExportFormat(mimeType = "audio/mpeg", extension = "mp3")
+        assertEquals(webm, resolveExportOutputFormat(webm, AudioExportFormatChoice.ORIGINAL))
+        assertEquals(m4a, resolveExportOutputFormat(webm, AudioExportFormatChoice.M4A))
+        assertEquals(mp3, resolveExportOutputFormat(webm, AudioExportFormatChoice.MP3))
+        assertEquals(false, needsAudioTranscoding(webm, AudioExportFormatChoice.ORIGINAL))
+        assertEquals(true, needsAudioTranscoding(webm, AudioExportFormatChoice.M4A))
+        assertEquals(true, needsAudioTranscoding(webm, AudioExportFormatChoice.MP3))
+        // Both transcoded outputs must be insertable into MediaStore.Audio:
+        // this is what the audio/webm crash was about.
+        assertEquals(
+            true,
+            isSupportedAudioMediaStoreMime(
+                resolveExportOutputFormat(webm, AudioExportFormatChoice.M4A).mimeType,
+            ),
+        )
+        assertEquals(
+            true,
+            isSupportedAudioMediaStoreMime(
+                resolveExportOutputFormat(webm, AudioExportFormatChoice.MP3).mimeType,
+            ),
+        )
+    }
+
+    @Test
+    fun `format choice decides the output for ogg and flac sources`() {
+        val ogg = AudioExportFormat(mimeType = "audio/ogg", extension = "ogg")
+        val flac = AudioExportFormat(mimeType = "audio/flac", extension = "flac")
+        val m4a = AudioExportFormat(mimeType = "audio/mp4", extension = "m4a")
+        val mp3 = AudioExportFormat(mimeType = "audio/mpeg", extension = "mp3")
+        assertEquals(ogg, resolveExportOutputFormat(ogg, AudioExportFormatChoice.ORIGINAL))
+        assertEquals(m4a, resolveExportOutputFormat(ogg, AudioExportFormatChoice.M4A))
+        assertEquals(mp3, resolveExportOutputFormat(ogg, AudioExportFormatChoice.MP3))
+        assertEquals(flac, resolveExportOutputFormat(flac, AudioExportFormatChoice.ORIGINAL))
+        assertEquals(m4a, resolveExportOutputFormat(flac, AudioExportFormatChoice.M4A))
+        assertEquals(mp3, resolveExportOutputFormat(flac, AudioExportFormatChoice.MP3))
+    }
+
+    @Test
+    fun `a lossy source is never re-encoded into another lossy codec`() {
+        val m4a = AudioExportFormat(mimeType = "audio/mp4", extension = "m4a")
+        val mp3 = AudioExportFormat(mimeType = "audio/mpeg", extension = "mp3")
+        val aac = AudioExportFormat(mimeType = "audio/aac", extension = "aac")
+        assertEquals(m4a, resolveExportOutputFormat(m4a, AudioExportFormatChoice.MP3))
+        assertEquals(mp3, resolveExportOutputFormat(mp3, AudioExportFormatChoice.M4A))
+        assertEquals(aac, resolveExportOutputFormat(aac, AudioExportFormatChoice.M4A))
+        assertEquals(aac, resolveExportOutputFormat(aac, AudioExportFormatChoice.MP3))
+        assertEquals(m4a, resolveExportOutputFormat(m4a, AudioExportFormatChoice.M4A))
+        assertEquals(mp3, resolveExportOutputFormat(mp3, AudioExportFormatChoice.MP3))
+    }
+
+    @Test
+    fun `stored format choice falls back to m4a when unknown`() {
+        assertEquals(
+            AudioExportFormatChoice.ORIGINAL,
+            AudioExportFormatChoice.fromStoredName("ORIGINAL"),
+        )
+        assertEquals(
+            AudioExportFormatChoice.M4A,
+            AudioExportFormatChoice.fromStoredName("M4A"),
+        )
+        assertEquals(
+            AudioExportFormatChoice.MP3,
+            AudioExportFormatChoice.fromStoredName("MP3"),
+        )
+        assertEquals(AudioExportFormatChoice.M4A, AudioExportFormatChoice.fromStoredName(null))
+        assertEquals(AudioExportFormatChoice.M4A, AudioExportFormatChoice.fromStoredName("bogus"))
+    }
+
+    @Test
+    fun `saved name and mime match the chosen format`() {
+        val webm = AudioExportFormat(mimeType = "audio/webm", extension = "webm")
+        assertEquals(
+            "Artist - Title.webm",
+            suggestedAudioFileName(
+                artists = listOf("Artist"),
+                title = "Title",
+                format = resolveExportOutputFormat(webm, AudioExportFormatChoice.ORIGINAL),
+            ),
+        )
+        assertEquals(
+            "Artist - Title.mp3",
+            suggestedAudioFileName(
+                artists = listOf("Artist"),
+                title = "Title",
+                format = resolveExportOutputFormat(webm, AudioExportFormatChoice.MP3),
+            ),
+        )
+        assertEquals(
+            "audio/mpeg",
+            resolveExportOutputFormat(webm, AudioExportFormatChoice.MP3).mimeType,
+        )
+        assertEquals(
+            "audio/mp4",
+            resolveExportOutputFormat(webm, AudioExportFormatChoice.M4A).mimeType,
         )
     }
 
