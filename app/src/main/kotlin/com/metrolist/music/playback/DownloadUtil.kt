@@ -582,18 +582,31 @@ constructor(
             )
             val existingNames = queryDownloadedAudioNames()
             val fileName = uniqueFileName(suggested, existingNames)
+            // MediaStore.Audio rejects MIME types it does not recognise as
+            // audio (audio/webm throws IllegalArgumentException on
+            // Android 16). Those formats go to MediaStore.Downloads
+            // instead, which accepts any MIME type; the file still lands
+            // in Downloads/Music/Sonet and stays a real, playable file.
+            val useAudioCollection =
+                isSupportedAudioMediaStoreMime(prepared.format.mimeType)
+            val collection =
+                if (useAudioCollection) {
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                } else {
+                    MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                }
+            val relativePath =
+                if (useAudioCollection) "Music/Sonet" else "Download/Music/Sonet"
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                 put(MediaStore.MediaColumns.MIME_TYPE, prepared.format.mimeType)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "Music/Sonet")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
-            val uri = context.contentResolver.insert(
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                values,
-            ) ?: return@withContext Result.failure(
-                AudioExportException(AudioExportError.UNKNOWN, "Could not create a file in Downloads"),
-            )
+            val uri = insertExportFile(values, collection, useAudioCollection)
+                ?: return@withContext Result.failure(
+                    AudioExportException(AudioExportError.UNKNOWN, "Could not create a file in Downloads"),
+                )
             val result = exportPreparedToUri(mediaMetadata, prepared, uri)
             if (result.isSuccess) {
                 val complete = ContentValues().apply {
@@ -603,6 +616,36 @@ constructor(
             }
             result
         }
+
+    /**
+     * Inserts the export entry, retrying once in MediaStore.Downloads if
+     * the Audio collection rejects the MIME type. Returns null when no
+     * entry could be created, so the caller reports a failed export
+     * instead of the app crashing on an uncaught IllegalArgumentException.
+     */
+    private fun insertExportFile(
+        values: ContentValues,
+        collection: Uri,
+        fallbackToDownloads: Boolean,
+    ): Uri? {
+        try {
+            return context.contentResolver.insert(collection, values)
+        } catch (error: IllegalArgumentException) {
+            // An OEM build can reject even a whitelisted MIME type in the
+            // Audio collection; never let that crash the app.
+            if (!fallbackToDownloads) return null
+            Timber.w(error, "MediaStore.Audio rejected the export MIME type, retrying in Downloads")
+        }
+        val fallbackValues = ContentValues(values).apply {
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Music/Sonet")
+        }
+        return runCatching {
+            context.contentResolver.insert(
+                MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                fallbackValues,
+            )
+        }.getOrNull()
+    }
 
     fun clearAudioExportState(songId: String) {
         audioExports.update { current -> current.toMutableMap().apply { remove(songId) } }
@@ -783,12 +826,33 @@ constructor(
 
     private fun queryDownloadedAudioNames(): Set<String> {
         val names = mutableSetOf<String>()
+        // WebM (and any other format MediaStore.Audio rejects) is saved in
+        // Downloads/Music/Sonet, so names must be checked there too or a
+        // second export could reuse an existing name.
+        queryNamesInFolder(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            "Music/Sonet/",
+            names,
+        )
+        queryNamesInFolder(
+            MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            "Download/Music/Sonet/",
+            names,
+        )
+        return names
+    }
+
+    private fun queryNamesInFolder(
+        collection: Uri,
+        relativePath: String,
+        names: MutableSet<String>,
+    ) {
         runCatching {
             context.contentResolver.query(
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                collection,
                 arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
                 "${MediaStore.MediaColumns.RELATIVE_PATH}=?",
-                arrayOf("Music/Sonet/"),
+                arrayOf(relativePath),
                 null,
             )?.use { cursor ->
                 val index = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
@@ -797,7 +861,6 @@ constructor(
                 }
             }
         }
-        return names
     }
 
     private fun mapExportError(error: Throwable): Throwable {

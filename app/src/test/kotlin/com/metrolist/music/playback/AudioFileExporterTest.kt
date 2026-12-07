@@ -26,6 +26,26 @@ class AudioFileExporterTest {
     }
 
     @Test
+    fun `webm is not insertable into MediaStore Audio, common audio types are`() {
+        // Regression test: audio/webm crashed "Guardar audio como archivo"
+        // with IllegalArgumentException("Unsupported MIME type audio/webm")
+        // on Android 16, because Android classifies .webm as video.
+        // Omitting MIME_TYPE does not help either: the provider derives
+        // video/webm from the extension and rejects that too. Such
+        // formats must go to MediaStore.Downloads instead.
+        assertEquals(false, isSupportedAudioMediaStoreMime("audio/webm"))
+        assertEquals(false, isSupportedAudioMediaStoreMime("audio/opus"))
+        assertEquals(false, isSupportedAudioMediaStoreMime("video/webm"))
+        assertEquals(false, isSupportedAudioMediaStoreMime(""))
+        assertEquals(true, isSupportedAudioMediaStoreMime("audio/mp4"))
+        assertEquals(true, isSupportedAudioMediaStoreMime("audio/mpeg"))
+        assertEquals(true, isSupportedAudioMediaStoreMime("audio/flac"))
+        assertEquals(true, isSupportedAudioMediaStoreMime("audio/ogg"))
+        assertEquals(true, isSupportedAudioMediaStoreMime("audio/aac"))
+        assertEquals(true, isSupportedAudioMediaStoreMime("Audio/MP4"))
+    }
+
+    @Test
     fun `unknown formats are not exportable`() {
         assertNull(resolveAudioExportFormat("video/mp4", "avc1.640028"))
         assertNull(resolveAudioExportFormat(null, null))

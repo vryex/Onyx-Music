@@ -112,6 +112,33 @@ fun resolveAudioExportFormat(
 private val ILLEGAL_FILENAME_CHARS = Regex("""[/\\:*?"<>|]""")
 private val CONTROL_CHARS = Regex("""[\u0000-\u001F\u007F]""")
 
+/**
+ * MIME types MediaStore.Audio accepts on insert. Android's media table
+ * classifies `.webm` as video (`video/webm`), so `audio/webm` is not a
+ * recognised audio MIME type: inserting it into MediaStore.Audio throws
+ * `IllegalArgumentException("Unsupported MIME type audio/webm")` — seen on
+ * Android 16 (Xiaomi POCO F7) when saving an Opus/WebM song. The same
+ * applies to any MIME type not in this list (e.g. `audio/opus`).
+ *
+ * Files with an unsupported MIME type must go to MediaStore.Downloads
+ * instead, which accepts any MIME type — never relabel a file with a
+ * different MIME type to sneak it past the check, and never rely on
+ * omitting MIME_TYPE: the provider derives `video/webm` from the `.webm`
+ * extension and rejects that against the Audio collection too.
+ */
+private val SUPPORTED_AUDIO_MEDIASTORE_MIME_TYPES =
+    setOf(
+        "audio/mp4",
+        "audio/mpeg",
+        "audio/flac",
+        "audio/ogg",
+        "audio/aac",
+    )
+
+/** Whether [mimeType] can be inserted into MediaStore.Audio as-is. */
+fun isSupportedAudioMediaStoreMime(mimeType: String): Boolean =
+    mimeType.trim().lowercase() in SUPPORTED_AUDIO_MEDIASTORE_MIME_TYPES
+
 /** Removes characters a filesystem / MediaStore display name cannot contain. */
 fun sanitizeAudioFileName(name: String): String {
     val cleaned =
