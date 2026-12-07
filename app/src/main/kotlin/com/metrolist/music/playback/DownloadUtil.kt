@@ -699,11 +699,12 @@ constructor(
                 .setCacheWriteDataSinkFactory(null)
                 .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(streamHttpClient))
                 .createDataSource()
+            val contentLength: Long = prepared.contentLength ?: C.LENGTH_UNSET.toLong()
             val dataSpec = DataSpec.Builder()
                 .setUri(prepared.songId.toUri())
                 .setKey(prepared.songId)
                 .setPosition(0L)
-                .setLength(prepared.contentLength ?: C.LENGTH_UNSET)
+                .setLength(contentLength)
                 .build()
             try {
                 dataSource.open(dataSpec)
