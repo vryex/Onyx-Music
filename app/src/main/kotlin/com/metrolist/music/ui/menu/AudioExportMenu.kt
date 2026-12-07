@@ -38,6 +38,7 @@ import com.metrolist.music.models.MediaMetadata
 import com.metrolist.music.playback.AudioExportError
 import com.metrolist.music.playback.AudioExportException
 import com.metrolist.music.playback.PreparedAudioExport
+import com.metrolist.music.playback.resolveExportOutputFormat
 import com.metrolist.music.playback.suggestedAudioFileName
 import com.metrolist.music.ui.component.DefaultDialog
 import com.metrolist.music.ui.component.Material3MenuItemData
@@ -134,15 +135,19 @@ fun AudioExportDialog(
 
     fun chooseLocation() {
         val current = prepared ?: return
+        // The file picker is shown the format the file will actually be
+        // saved in: a WebM song is transcoded to M4A, so the suggested
+        // name ends in .m4a instead of .webm.
+        val outputFormat = resolveExportOutputFormat(current.format)
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = current.format.mimeType
+            type = outputFormat.mimeType
             putExtra(
                 Intent.EXTRA_TITLE,
                 suggestedAudioFileName(
                     artists = mediaMetadata.artists.map { it.name },
                     title = mediaMetadata.title,
-                    format = current.format,
+                    format = outputFormat,
                 ),
             )
         }
@@ -156,7 +161,7 @@ fun AudioExportDialog(
 
     fun openSavedFile() {
         val uri = savedUri ?: return
-        val mime = prepared?.format?.mimeType ?: "audio/*"
+        val mime = prepared?.format?.let(::resolveExportOutputFormat)?.mimeType ?: "audio/*"
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -268,16 +273,17 @@ fun AudioExportDialog(
                 AudioExportPhase.READY -> {
                     val current = prepared
                     if (current != null) {
+                        val outputFormat = resolveExportOutputFormat(current.format)
                         Text(
                             text = suggestedAudioFileName(
                                 artists = mediaMetadata.artists.map { it.name },
                                 title = mediaMetadata.title,
-                                format = current.format,
+                                format = outputFormat,
                             ),
                         )
                         current.contentLength?.let { total ->
                             Spacer(modifier = Modifier.height(8.dp))
-                            Text(text = "${total / 1_048_576} MB · .${current.format.extension}")
+                            Text(text = "${total / 1_048_576} MB · .${outputFormat.extension}")
                         }
                     }
                 }
@@ -305,7 +311,7 @@ fun AudioExportDialog(
                             text = suggestedAudioFileName(
                                 artists = mediaMetadata.artists.map { it.name },
                                 title = mediaMetadata.title,
-                                format = current.format,
+                                format = resolveExportOutputFormat(current.format),
                             ),
                         )
                     }

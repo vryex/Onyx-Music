@@ -46,6 +46,48 @@ class AudioFileExporterTest {
     }
 
     @Test
+    fun `webm and ogg are transcoded to m4a, other formats are saved as-is`() {
+        val webm = AudioExportFormat(mimeType = "audio/webm", extension = "webm")
+        val ogg = AudioExportFormat(mimeType = "audio/ogg", extension = "ogg")
+        val m4a = AudioExportFormat(mimeType = "audio/mp4", extension = "m4a")
+        val mp3 = AudioExportFormat(mimeType = "audio/mpeg", extension = "mp3")
+        val flac = AudioExportFormat(mimeType = "audio/flac", extension = "flac")
+        val aac = AudioExportFormat(mimeType = "audio/aac", extension = "aac")
+        assertEquals(true, needsAudioTranscoding(webm))
+        assertEquals(true, needsAudioTranscoding(ogg))
+        assertEquals(m4a, resolveExportOutputFormat(webm))
+        assertEquals(m4a, resolveExportOutputFormat(ogg))
+        assertEquals(false, needsAudioTranscoding(m4a))
+        assertEquals(false, needsAudioTranscoding(mp3))
+        assertEquals(false, needsAudioTranscoding(flac))
+        assertEquals(false, needsAudioTranscoding(aac))
+        assertEquals(m4a, resolveExportOutputFormat(m4a))
+        assertEquals(mp3, resolveExportOutputFormat(mp3))
+        assertEquals(flac, resolveExportOutputFormat(flac))
+        assertEquals(aac, resolveExportOutputFormat(aac))
+        // The transcoded output must be insertable into MediaStore.Audio:
+        // this is what the audio/webm crash was about.
+        assertEquals(
+            true,
+            isSupportedAudioMediaStoreMime(resolveExportOutputFormat(webm).mimeType),
+        )
+    }
+
+    @Test
+    fun `transcoded output is named with the m4a extension`() {
+        assertEquals(
+            "Artist - Title.m4a",
+            suggestedAudioFileName(
+                artists = listOf("Artist"),
+                title = "Title",
+                format = resolveExportOutputFormat(
+                    AudioExportFormat(mimeType = "audio/webm", extension = "webm"),
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun `unknown formats are not exportable`() {
         assertNull(resolveAudioExportFormat("video/mp4", "avc1.640028"))
         assertNull(resolveAudioExportFormat(null, null))

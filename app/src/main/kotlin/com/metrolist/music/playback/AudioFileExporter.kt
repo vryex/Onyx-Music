@@ -139,6 +139,29 @@ private val SUPPORTED_AUDIO_MEDIASTORE_MIME_TYPES =
 fun isSupportedAudioMediaStoreMime(mimeType: String): Boolean =
     mimeType.trim().lowercase() in SUPPORTED_AUDIO_MEDIASTORE_MIME_TYPES
 
+/** The M4A (AAC in an MP4 container) "Save audio as file" produces by transcoding. */
+val M4A_EXPORT_FORMAT = AudioExportFormat(mimeType = "audio/mp4", extension = "m4a")
+
+/**
+ * Whether saving [format] as-is would leave the user with a file most
+ * players cannot open. Opus arrives in WebM or Ogg — containers Android
+ * plays fine, but many music players, car stereos and other phones do
+ * not. Those are transcoded to M4A (AAC) instead. MP3, M4A, FLAC and
+ * raw AAC are already in a widely playable container and are saved
+ * unchanged, with no quality lost to a pointless re-encode.
+ */
+fun needsAudioTranscoding(format: AudioExportFormat): Boolean =
+    format.extension == "webm" || format.extension == "ogg"
+
+/**
+ * The format a saved file will actually be in: M4A when [format] needs
+ * transcoding, otherwise [format] itself. Pure, so the menu can show the
+ * real output name before the user picks a location, and the download
+ * path can pick the right MediaStore collection for it.
+ */
+fun resolveExportOutputFormat(format: AudioExportFormat): AudioExportFormat =
+    if (needsAudioTranscoding(format)) M4A_EXPORT_FORMAT else format
+
 /** Removes characters a filesystem / MediaStore display name cannot contain. */
 fun sanitizeAudioFileName(name: String): String {
     val cleaned =

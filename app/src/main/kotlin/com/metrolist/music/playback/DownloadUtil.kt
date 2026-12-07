@@ -66,6 +66,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import timber.log.Timber
+import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.time.LocalDateTime
@@ -559,9 +560,11 @@ constructor(
     }
 
     /**
-     * Saves a copy straight to Downloads, as `Music/Sonet/<Artist> - <Title>.<ext>`
-     * in the shared audio collection (Android 10+). The name is made unique
-     * against existing files in that folder, and the entry stays pending
+     * Saves a copy straight to Downloads. The audio is materialized and
+     * transcoded to M4A first, so the file name, MIME type and MediaStore
+     * collection match the file that is actually written: a WebM song
+     * lands as `Music/Sonet/<Artist> - <Title>.m4a` in the shared audio
+     * collection, not as a `.webm` in Downloads. The entry stays pending
      * (invisible in Files) until the copy is complete and validated.
      */
     suspend fun exportAudioToDownloads(mediaMetadata: MediaMetadata): Result<Uri> =
@@ -575,46 +578,57 @@ constructor(
                 )
             }
             val prepared = prepareAudioExport(mediaMetadata).getOrElse { return@withContext Result.failure(it) }
-            val suggested = suggestedAudioFileName(
-                artists = mediaMetadata.artists.map { it.name },
-                title = mediaMetadata.title,
-                format = prepared.format,
-            )
-            val existingNames = queryDownloadedAudioNames()
-            val fileName = uniqueFileName(suggested, existingNames)
-            // MediaStore.Audio rejects MIME types it does not recognise as
-            // audio (audio/webm throws IllegalArgumentException on
-            // Android 16). Those formats go to MediaStore.Downloads
-            // instead, which accepts any MIME type; the file still lands
-            // in Downloads/Music/Sonet and stays a real, playable file.
-            val useAudioCollection =
-                isSupportedAudioMediaStoreMime(prepared.format.mimeType)
-            val collection =
-                if (useAudioCollection) {
-                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-                } else {
-                    MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                }
-            val relativePath =
-                if (useAudioCollection) "Music/Sonet" else "Download/Music/Sonet"
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, prepared.format.mimeType)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            val materialized = materializeExportFile(prepared).getOrElse { error ->
+                return@withContext Result.failure(error)
             }
-            val uri = insertExportFile(values, collection, useAudioCollection)
-                ?: return@withContext Result.failure(
-                    AudioExportException(AudioExportError.UNKNOWN, "Could not create a file in Downloads"),
+            try {
+                val effectiveFormat = materialized.format
+                val suggested = suggestedAudioFileName(
+                    artists = mediaMetadata.artists.map { it.name },
+                    title = mediaMetadata.title,
+                    format = effectiveFormat,
                 )
-            val result = exportPreparedToUri(mediaMetadata, prepared, uri)
-            if (result.isSuccess) {
-                val complete = ContentValues().apply {
-                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                val existingNames = queryDownloadedAudioNames()
+                val fileName = uniqueFileName(suggested, existingNames)
+                // MediaStore.Audio rejects MIME types it does not recognise
+                // as audio (audio/webm throws IllegalArgumentException on
+                // Android 16). Those formats go to MediaStore.Downloads
+                // instead, which accepts any MIME type; the file still
+                // lands in Downloads/Music/Sonet and stays a real,
+                // playable file. A transcoded M4A always takes the Audio
+                // collection, so this branch only triggers when the
+                // transcode fell back to the original file.
+                val useAudioCollection =
+                    isSupportedAudioMediaStoreMime(effectiveFormat.mimeType)
+                val collection =
+                    if (useAudioCollection) {
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                    } else {
+                        MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                    }
+                val relativePath =
+                    if (useAudioCollection) "Music/Sonet" else "Download/Music/Sonet"
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, effectiveFormat.mimeType)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
-                context.contentResolver.update(uri, complete, null, null)
+                val uri = insertExportFile(values, collection, useAudioCollection)
+                    ?: return@withContext Result.failure(
+                        AudioExportException(AudioExportError.UNKNOWN, "Could not create a file in Downloads"),
+                    )
+                val result = writeExportFileToUri(mediaMetadata, materialized, uri)
+                if (result.isSuccess) {
+                    val complete = ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    context.contentResolver.update(uri, complete, null, null)
+                }
+                result
+            } finally {
+                materialized.cleanup()
             }
-            result
         }
 
     /**
@@ -652,13 +666,39 @@ constructor(
         preparedAudioExports.remove(songId)
     }
 
-    private suspend fun exportPreparedToUri(
-        mediaMetadata: MediaMetadata,
+    /** A prepared export written to a temporary file, ready to be copied to its destination. */
+    private data class MaterializedExport(
+        val file: File,
+        /** The format [file] is actually in: M4A when the source was transcoded. */
+        val format: AudioExportFormat,
+    ) {
+        fun cleanup() {
+            runCatching { file.delete() }
+        }
+    }
+
+    /**
+     * Copies the prepared audio to a temporary file and, when the source
+     * format needs it (Opus in WebM/Ogg), transcodes it to M4A. The
+     * returned file is the one the destination receives, and [MaterializedExport.format]
+     * says what it is — so callers can name it and pick its MediaStore
+     * collection before writing anything to the destination.
+     *
+     * A failed transcode never fails the export: the original file is
+     * kept instead (a WebM in Downloads, as before), and the failure is
+     * only logged. Materializing itself failing (network, no space) is
+     * reported as a failure, exactly like a failed copy used to be.
+     * While transcoding, progress is reported as indeterminate — the
+     * output size is not known up front — so the UI shows a spinner
+     * instead of a frozen bar.
+     */
+    private suspend fun materializeExportFile(
         prepared: PreparedAudioExport,
-        destinationUri: Uri,
-    ): Result<Uri> =
-        withContext(Dispatchers.IO) {
-            val songId = mediaMetadata.id
+    ): Result<MaterializedExport> {
+        val songId = prepared.songId
+        val tempDir = File(context.cacheDir, "audio-export").apply { mkdirs() }
+        val sourceFile = File(tempDir, "$songId-source-${System.nanoTime()}.tmp")
+        try {
             updateAudioExport(
                 songId,
                 AudioExportState(
@@ -666,25 +706,16 @@ constructor(
                     totalBytes = prepared.contentLength,
                 ),
             )
-            try {
-                val output = context.contentResolver.openOutputStream(destinationUri)
-                    ?: return@withContext Result.failure(
-                        AudioExportException(
-                            AudioExportError.UNKNOWN,
-                            "Could not open the chosen location for writing",
+            sourceFile.outputStream().use { out ->
+                val bytesCopied = copyPreparedAudio(prepared, out) { copied ->
+                    updateAudioExport(
+                        songId,
+                        AudioExportState(
+                            AudioExportStatus.EXPORTING,
+                            bytesCopied = copied,
+                            totalBytes = prepared.contentLength,
                         ),
                     )
-                val bytesCopied = output.use { out ->
-                    copyPreparedAudio(prepared, out) { copied ->
-                        updateAudioExport(
-                            songId,
-                            AudioExportState(
-                                AudioExportStatus.EXPORTING,
-                                bytesCopied = copied,
-                                totalBytes = prepared.contentLength,
-                            ),
-                        )
-                    }
                 }
                 if (bytesCopied <= 0L) {
                     throw AudioExportException(
@@ -698,12 +729,135 @@ constructor(
                         "Exported audio was incomplete: $bytesCopied of ${prepared.contentLength} bytes",
                     )
                 }
+            }
+            if (!needsAudioTranscoding(prepared.format)) {
+                return Result.success(MaterializedExport(sourceFile, prepared.format))
+            }
+            updateAudioExport(songId, AudioExportState(AudioExportStatus.EXPORTING))
+            val m4aFile = File(tempDir, "$songId-output-${System.nanoTime()}.m4a")
+            // Cancellation must still cancel the export, not silently fall
+            // back to the original file.
+            val transcoded = try {
+                transcodeAudioToM4a(sourceFile, m4aFile)
+                m4aFile.length() > 0L
+            } catch (error: CancellationException) {
+                runCatching { m4aFile.delete() }
+                throw error
+            } catch (error: Exception) {
+                Timber.tag(TAG).w(
+                    error,
+                    "Transcoding $songId to M4A failed, keeping the original ${prepared.format.extension}",
+                )
+                runCatching { m4aFile.delete() }
+                false
+            }
+            return if (transcoded) {
+                runCatching { sourceFile.delete() }
+                Result.success(MaterializedExport(m4aFile, M4A_EXPORT_FORMAT))
+            } else {
+                Result.success(MaterializedExport(sourceFile, prepared.format))
+            }
+        } catch (error: CancellationException) {
+            runCatching { sourceFile.delete() }
+            updateAudioExport(
+                songId,
+                AudioExportState(AudioExportStatus.CANCELLED, error = AudioExportError.CANCELLED),
+            )
+            throw error
+        } catch (error: Exception) {
+            runCatching { sourceFile.delete() }
+            val mapped = mapExportError(error)
+            updateAudioExport(
+                songId,
+                AudioExportState(
+                    AudioExportStatus.FAILED,
+                    error = (mapped as? AudioExportException)?.error ?: AudioExportError.UNKNOWN,
+                ),
+            )
+            return Result.failure(mapped)
+        }
+    }
+
+    private suspend fun exportPreparedToUri(
+        mediaMetadata: MediaMetadata,
+        prepared: PreparedAudioExport,
+        destinationUri: Uri,
+    ): Result<Uri> =
+        withContext(Dispatchers.IO) {
+            val materialized = materializeExportFile(prepared).getOrElse { error ->
+                return@withContext Result.failure(error)
+            }
+            try {
+                writeExportFileToUri(mediaMetadata, materialized, destinationUri)
+            } finally {
+                materialized.cleanup()
+            }
+        }
+
+    /** Copies an already materialized export file to [destinationUri], with progress and validation. */
+    private suspend fun writeExportFileToUri(
+        mediaMetadata: MediaMetadata,
+        materialized: MaterializedExport,
+        destinationUri: Uri,
+    ): Result<Uri> =
+        withContext(Dispatchers.IO) {
+            val songId = mediaMetadata.id
+            val totalBytes = materialized.file.length()
+            updateAudioExport(
+                songId,
+                AudioExportState(
+                    AudioExportStatus.EXPORTING,
+                    totalBytes = totalBytes,
+                ),
+            )
+            try {
+                val output = context.contentResolver.openOutputStream(destinationUri)
+                    ?: return@withContext Result.failure(
+                        AudioExportException(
+                            AudioExportError.UNKNOWN,
+                            "Could not open the chosen location for writing",
+                        ),
+                    )
+                val bytesCopied = output.use { out ->
+                    materialized.file.inputStream().use { input ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE * 4)
+                        var copied = 0L
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            out.write(buffer, 0, read)
+                            copied += read
+                            updateAudioExport(
+                                songId,
+                                AudioExportState(
+                                    AudioExportStatus.EXPORTING,
+                                    bytesCopied = copied,
+                                    totalBytes = totalBytes,
+                                ),
+                            )
+                        }
+                        copied
+                    }
+                }
+                if (bytesCopied <= 0L) {
+                    throw AudioExportException(
+                        AudioExportError.NOT_AVAILABLE,
+                        "Exported audio was empty",
+                    )
+                }
+                if (bytesCopied != totalBytes) {
+                    throw AudioExportException(
+                        AudioExportError.NETWORK,
+                        "Exported audio was incomplete: $bytesCopied of $totalBytes bytes",
+                    )
+                }
                 updateAudioExport(
                     songId,
                     AudioExportState(
                         AudioExportStatus.COMPLETED,
                         bytesCopied = bytesCopied,
-                        totalBytes = prepared.contentLength,
+                        totalBytes = totalBytes,
                         outputUri = destinationUri,
                     ),
                 )
