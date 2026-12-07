@@ -143,6 +143,17 @@ fun YouTubeSongMenu(
         mutableStateOf(false)
     }
 
+    var showAudioExportDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    if (showAudioExportDialog) {
+        AudioExportDialog(
+            mediaMetadata = song.toMediaMetadata(),
+            onDismiss = { showAudioExportDialog = false },
+        )
+    }
+
     if (showSelectArtistDialog) {
         ListDialog(
             onDismiss = { showSelectArtistDialog = false },
@@ -572,7 +583,8 @@ fun YouTubeSongMenu(
 
         item {
             Material3MenuGroup(
-                items = listOf(
+                items = buildList {
+                    add(
                     when (download?.state) {
                         Download.STATE_COMPLETED -> {
                             Material3MenuItemData(
@@ -632,7 +644,14 @@ fun YouTubeSongMenu(
                             )
                         }
                     }
-                )
+                    )
+                    add(
+                        audioExportMenuItem(
+                            mediaMetadata = song.toMediaMetadata(),
+                            onShowExportDialog = { showAudioExportDialog = true },
+                        ),
+                    )
+                }
             )
         }
 

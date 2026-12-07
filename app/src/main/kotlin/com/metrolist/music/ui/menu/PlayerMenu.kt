@@ -234,6 +234,17 @@ fun PlayerMenu(
         )
     }
 
+    var showAudioExportDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    if (showAudioExportDialog) {
+        AudioExportDialog(
+            mediaMetadata = mediaMetadata,
+            onDismiss = { showAudioExportDialog = false },
+        )
+    }
+
     if (isQueueTrigger != true) {
         Column(
             modifier =
@@ -525,7 +536,8 @@ fun PlayerMenu(
         item {
             Material3MenuGroup(
                 items =
-                    listOf(
+                    buildList {
+                        add(
                         when (download?.state) {
                             Download.STATE_COMPLETED -> {
                                 Material3MenuItemData(
@@ -600,7 +612,14 @@ fun PlayerMenu(
                                 )
                             }
                         },
-                    ),
+                        )
+                        add(
+                            audioExportMenuItem(
+                                mediaMetadata = mediaMetadata,
+                                onShowExportDialog = { showAudioExportDialog = true },
+                            ),
+                        )
+                    },
             )
         }
 

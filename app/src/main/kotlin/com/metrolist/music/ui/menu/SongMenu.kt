@@ -281,7 +281,17 @@ fun SongMenu(
     var showDeleteUploadedDialog by rememberSaveable {
         mutableStateOf(false)
     }
+    var showAudioExportDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
     var isDeleting by remember { mutableStateOf(false) }
+
+    if (showAudioExportDialog) {
+        AudioExportDialog(
+            mediaMetadata = song.toMediaMetadata(),
+            onDismiss = { showAudioExportDialog = false },
+        )
+    }
 
     if (showDeleteUploadedDialog) {
         DefaultDialog(
@@ -898,7 +908,8 @@ fun SongMenu(
         item {
             Material3MenuGroup(
                 items =
-                    listOf(
+                    buildList {
+                        add(
                         when (download?.state) {
                             Download.STATE_COMPLETED -> {
                                 Material3MenuItemData(
@@ -972,7 +983,14 @@ fun SongMenu(
                                 )
                             }
                         },
-                    ),
+                        )
+                        add(
+                            audioExportMenuItem(
+                                mediaMetadata = song.toMediaMetadata(),
+                                onShowExportDialog = { showAudioExportDialog = true },
+                            ),
+                        )
+                    },
             )
         }
 

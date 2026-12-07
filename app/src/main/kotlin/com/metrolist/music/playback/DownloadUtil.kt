@@ -5,11 +5,17 @@
 
 package com.metrolist.music.playback
 
+import android.content.ContentValues
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
+import androidx.media3.common.C
 import androidx.media3.database.DatabaseProvider
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.Cache
@@ -40,25 +46,32 @@ import com.metrolist.music.models.toMediaMetadata
 import com.metrolist.music.utils.InnerTubeXPlayer
 import com.metrolist.music.utils.enumPreference
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import timber.log.Timber
 import java.io.IOException
+import java.io.OutputStream
 import java.time.LocalDateTime
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
+import kotlin.coroutines.coroutineContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -92,6 +105,22 @@ constructor(
     private val downloadPreparations = Semaphore(3)
 
     val downloads = MutableStateFlow<Map<String, Download>>(emptyMap())
+
+    /**
+     * Progress of "Save audio as file" exports, keyed by song id. This is
+     * deliberately separate from [downloads]: deleting an offline download
+     * never touches an exported file, and exporting never marks a song as
+     * downloaded for offline playback.
+     */
+    val audioExports = MutableStateFlow<Map<String, AudioExportState>>(emptyMap())
+    private val preparedAudioExports = ConcurrentHashMap<String, PreparedAudioExport>()
+
+    private fun updateAudioExport(
+        songId: String,
+        state: AudioExportState,
+    ) {
+        audioExports.update { current -> current.toMutableMap().apply { set(songId, state) } }
+    }
 
     private val dataSourceFactory =
         ResolvingDataSource.Factory(
@@ -415,6 +444,375 @@ constructor(
     /** Removes every download known to [downloads] (in-flight and completed). */
     fun removeAllDownloads() {
         downloads.value.keys.toList().forEach { removeDownload(it) }
+    }
+
+    /**
+     * Resolves the audio that "Save audio as file" would copy, without
+     * writing anything yet. Prefers a complete offline download (read back
+     * through the download cache) and otherwise resolves a fresh audio-only
+     * stream, exactly like playback does. The returned URL is short-lived,
+     * so callers must export promptly or re-prepare once it expires.
+     */
+    suspend fun prepareAudioExport(mediaMetadata: MediaMetadata): Result<PreparedAudioExport> =
+        withContext(Dispatchers.IO) {
+            val songId = mediaMetadata.id
+            updateAudioExport(songId, AudioExportState(AudioExportStatus.PREPARING))
+            try {
+                val storedFormat = runCatching { database.format(songId).first() }.getOrNull()
+                val downloadCompleted =
+                    downloads.value[songId]?.state == Download.STATE_COMPLETED
+                if (downloadCompleted && storedFormat != null && storedFormat.contentLength > 0L &&
+                    downloadCache.isCached(songId, 0L, storedFormat.contentLength)
+                ) {
+                    val format = resolveAudioExportFormat(storedFormat.mimeType, storedFormat.codecs)
+                        ?: return@withContext Result.failure(
+                            AudioExportException(
+                                AudioExportError.NOT_AVAILABLE,
+                                "No exportable audio format for $songId",
+                            ),
+                        )
+                    val prepared = PreparedAudioExport(
+                        songId = songId,
+                        format = format,
+                        contentLength = storedFormat.contentLength,
+                        source = AudioExportSource.CACHED,
+                    )
+                    preparedAudioExports[songId] = prepared
+                    return@withContext Result.success(prepared)
+                }
+
+                val song = runCatching { database.songEntity(songId) }.getOrNull()
+                val playbackData =
+                    InnerTubeXPlayer.playerResponseForPlayback(
+                        songId,
+                        audioQuality = audioQuality,
+                        connectivityManager = connectivityManager,
+                        contentHints = ContentHints(
+                            isExplicit = song?.explicit,
+                            isUploaded = song?.isUploaded,
+                        ),
+                        allowBoundedRange = false,
+                    ).getOrElse { error ->
+                        return@withContext Result.failure(mapExportError(error))
+                    }
+                val formatMime = playbackData.format.mimeType.substringBefore(";")
+                val formatCodecs =
+                    playbackData.format.mimeType
+                        .substringAfter("codecs=", missingDelimiterValue = "")
+                        .substringBefore(";").trim().removeSurrounding("\"")
+                val format = resolveAudioExportFormat(formatMime, formatCodecs)
+                    ?: return@withContext Result.failure(
+                        AudioExportException(
+                            AudioExportError.NOT_AVAILABLE,
+                            "No exportable audio format for $songId ($formatMime)",
+                        ),
+                    )
+                val contentLength =
+                    playbackData.format.contentLength?.takeIf { it > 0L }
+                        ?: probeStreamContentLength(playbackData)
+                val streamUrl =
+                    if (contentLength != null && "&range=" !in playbackData.streamUrl) {
+                        "${playbackData.streamUrl}&range=0-${contentLength - 1}"
+                    } else {
+                        playbackData.streamUrl
+                    }
+                val prepared = PreparedAudioExport(
+                    songId = songId,
+                    format = format,
+                    contentLength = contentLength,
+                    source = AudioExportSource.STREAM,
+                    streamUrl = streamUrl,
+                    streamHeaders = playbackData.streamHeaders,
+                    expiresAtMillis = System.currentTimeMillis() +
+                        playbackData.streamExpiresInSeconds.coerceAtLeast(1).toLong() * 1_000L,
+                )
+                preparedAudioExports[songId] = prepared
+                Result.success(prepared)
+            } catch (error: CancellationException) {
+                updateAudioExport(
+                    songId,
+                    AudioExportState(AudioExportStatus.CANCELLED, error = AudioExportError.CANCELLED),
+                )
+                throw error
+            } catch (error: Exception) {
+                val mapped = mapExportError(error)
+                updateAudioExport(
+                    songId,
+                    AudioExportState(
+                        AudioExportStatus.FAILED,
+                        error = (mapped as? AudioExportException)?.error ?: AudioExportError.UNKNOWN,
+                    ),
+                )
+                Result.failure(mapped)
+            }
+        }
+
+    /** Copies the prepared audio to a user-chosen content [destinationUri]. */
+    suspend fun exportAudioToUri(
+        mediaMetadata: MediaMetadata,
+        destinationUri: Uri,
+        prepared: PreparedAudioExport? = null,
+    ): Result<Uri> {
+        val resolved = prepared?.takeIf { it.songId == mediaMetadata.id && !it.isExpired }
+            ?: prepareAudioExport(mediaMetadata).getOrElse { return Result.failure(it) }
+        return exportPreparedToUri(mediaMetadata, resolved, destinationUri)
+    }
+
+    /**
+     * Saves a copy straight to Downloads, as `Music/Sonet/<Artist> - <Title>.<ext>`
+     * in the shared audio collection (Android 10+). The name is made unique
+     * against existing files in that folder, and the entry stays pending
+     * (invisible in Files) until the copy is complete and validated.
+     */
+    suspend fun exportAudioToDownloads(mediaMetadata: MediaMetadata): Result<Uri> =
+        withContext(Dispatchers.IO) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                return@withContext Result.failure(
+                    AudioExportException(
+                        AudioExportError.NOT_AVAILABLE,
+                        "Saving straight to Downloads needs Android 10 or newer; use Choose location instead",
+                    ),
+                )
+            }
+            val prepared = prepareAudioExport(mediaMetadata).getOrElse { return@withContext Result.failure(it) }
+            val suggested = suggestedAudioFileName(
+                artists = mediaMetadata.artists.map { it.name },
+                title = mediaMetadata.title,
+                format = prepared.format,
+            )
+            val existingNames = queryDownloadedAudioNames()
+            val fileName = uniqueFileName(suggested, existingNames)
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, prepared.format.mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "Music/Sonet")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                values,
+            ) ?: return@withContext Result.failure(
+                AudioExportException(AudioExportError.UNKNOWN, "Could not create a file in Downloads"),
+            )
+            val result = exportPreparedToUri(mediaMetadata, prepared, uri)
+            if (result.isSuccess) {
+                val complete = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                context.contentResolver.update(uri, complete, null, null)
+            }
+            result
+        }
+
+    fun clearAudioExportState(songId: String) {
+        audioExports.update { current -> current.toMutableMap().apply { remove(songId) } }
+        preparedAudioExports.remove(songId)
+    }
+
+    private suspend fun exportPreparedToUri(
+        mediaMetadata: MediaMetadata,
+        prepared: PreparedAudioExport,
+        destinationUri: Uri,
+    ): Result<Uri> =
+        withContext(Dispatchers.IO) {
+            val songId = mediaMetadata.id
+            updateAudioExport(
+                songId,
+                AudioExportState(
+                    AudioExportStatus.EXPORTING,
+                    totalBytes = prepared.contentLength,
+                ),
+            )
+            try {
+                val output = context.contentResolver.openOutputStream(destinationUri)
+                    ?: return@withContext Result.failure(
+                        AudioExportException(
+                            AudioExportError.UNKNOWN,
+                            "Could not open the chosen location for writing",
+                        ),
+                    )
+                val bytesCopied = output.use { out ->
+                    copyPreparedAudio(prepared, out) { copied ->
+                        updateAudioExport(
+                            songId,
+                            AudioExportState(
+                                AudioExportStatus.EXPORTING,
+                                bytesCopied = copied,
+                                totalBytes = prepared.contentLength,
+                            ),
+                        )
+                    }
+                }
+                if (bytesCopied <= 0L) {
+                    throw AudioExportException(
+                        AudioExportError.NOT_AVAILABLE,
+                        "Exported audio was empty",
+                    )
+                }
+                if (prepared.contentLength != null && bytesCopied != prepared.contentLength) {
+                    throw AudioExportException(
+                        AudioExportError.NETWORK,
+                        "Exported audio was incomplete: $bytesCopied of ${prepared.contentLength} bytes",
+                    )
+                }
+                updateAudioExport(
+                    songId,
+                    AudioExportState(
+                        AudioExportStatus.COMPLETED,
+                        bytesCopied = bytesCopied,
+                        totalBytes = prepared.contentLength,
+                        outputUri = destinationUri,
+                    ),
+                )
+                Result.success(destinationUri)
+            } catch (error: CancellationException) {
+                runCatching { context.contentResolver.delete(destinationUri, null, null) }
+                updateAudioExport(
+                    songId,
+                    AudioExportState(AudioExportStatus.CANCELLED, error = AudioExportError.CANCELLED),
+                )
+                throw error
+            } catch (error: Exception) {
+                runCatching { context.contentResolver.delete(destinationUri, null, null) }
+                val mapped = mapExportError(error)
+                updateAudioExport(
+                    songId,
+                    AudioExportState(
+                        AudioExportStatus.FAILED,
+                        error = (mapped as? AudioExportException)?.error ?: AudioExportError.UNKNOWN,
+                    ),
+                )
+                Result.failure(mapped)
+            }
+        }
+
+    private suspend fun copyPreparedAudio(
+        prepared: PreparedAudioExport,
+        out: OutputStream,
+        onProgress: (Long) -> Unit,
+    ): Long {
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE * 4)
+        var copied = 0L
+        if (prepared.source == AudioExportSource.CACHED) {
+            val dataSource = CacheDataSource.Factory()
+                .setCache(downloadCache)
+                .setCacheWriteDataSinkFactory(null)
+                .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(streamHttpClient))
+                .createDataSource()
+            val dataSpec = DataSpec.Builder()
+                .setUri(prepared.songId.toUri())
+                .setKey(prepared.songId)
+                .setPosition(0L)
+                .setLength(prepared.contentLength ?: C.LENGTH_UNSET)
+                .build()
+            try {
+                dataSource.open(dataSpec)
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val read = dataSource.read(buffer, 0, buffer.size)
+                    if (read == C.RESULT_END_OF_INPUT) break
+                    if (read > 0) {
+                        out.write(buffer, 0, read)
+                        copied += read
+                        onProgress(copied)
+                    }
+                }
+            } finally {
+                runCatching { dataSource.close() }
+            }
+            return copied
+        }
+
+        val streamUrl = prepared.streamUrl
+            ?: throw AudioExportException(AudioExportError.NOT_AVAILABLE, "No audio stream to save")
+        val requestBuilder = okhttp3.Request.Builder().url(streamUrl).get()
+        prepared.streamHeaders.forEach { (name, value) -> requestBuilder.header(name, value) }
+        if (prepared.contentLength != null && "&range=" !in streamUrl) {
+            requestBuilder.header("Range", "bytes=0-${prepared.contentLength - 1}")
+        }
+        streamHttpClient.newCall(requestBuilder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw AudioExportException(
+                    error = when (response.code) {
+                        403, 404, 410 -> AudioExportError.NOT_AVAILABLE
+                        else -> AudioExportError.NETWORK
+                    },
+                    message = "Audio stream returned HTTP ${response.code}",
+                )
+            }
+            val body = response.body
+                ?: throw AudioExportException(AudioExportError.NOT_AVAILABLE, "Audio stream had no body")
+            body.byteStream().use { input ->
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val read = input.read(buffer)
+                    if (read == -1) break
+                    out.write(buffer, 0, read)
+                    copied += read
+                    onProgress(copied)
+                }
+            }
+        }
+        return copied
+    }
+
+    private suspend fun probeStreamContentLength(
+        playbackData: InnerTubeXPlayer.PlaybackData,
+    ): Long? {
+        val request = okhttp3.Request.Builder()
+            .get()
+            .url(playbackData.streamUrl)
+            .apply {
+                playbackData.streamHeaders.forEach { (name, value) -> header(name, value) }
+            }
+            .header("Range", "bytes=0-0")
+            .build()
+        return try {
+            streamHttpClient.newCall(request).execute().use { response ->
+                downloadContentLength(
+                    statusCode = response.code,
+                    contentRange = response.header("Content-Range"),
+                    contentLength = response.header("Content-Length"),
+                )
+            }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    private fun queryDownloadedAudioNames(): Set<String> {
+        val names = mutableSetOf<String>()
+        runCatching {
+            context.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                "${MediaStore.MediaColumns.RELATIVE_PATH}=?",
+                arrayOf("Music/Sonet/"),
+                null,
+            )?.use { cursor ->
+                val index = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                while (cursor.moveToNext()) {
+                    if (index >= 0) cursor.getString(index)?.let { names.add(it) }
+                }
+            }
+        }
+        return names
+    }
+
+    private fun mapExportError(error: Throwable): Throwable {
+        if (error is AudioExportException) return error
+        if (error is CancellationException) return error
+        val message = error.message.orEmpty()
+        return when {
+            error is HttpDataSource.InvalidResponseCodeException &&
+                (error.responseCode == 403 || error.responseCode == 404 || error.responseCode == 410) ->
+                AudioExportException(AudioExportError.NOT_AVAILABLE, "Audio is not available for this song", error)
+            error is IOException && ("ENOSPC" in message || "No space" in message) ->
+                AudioExportException(AudioExportError.NO_SPACE, "Not enough storage space", error)
+            error is IOException ->
+                AudioExportException(AudioExportError.NETWORK, "Network error while saving audio", error)
+            else -> AudioExportException(AudioExportError.UNKNOWN, "Could not save audio", error)
+        }
     }
 
     fun release() {
