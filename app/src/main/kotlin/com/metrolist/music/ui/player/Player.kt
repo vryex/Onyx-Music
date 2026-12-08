@@ -84,6 +84,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -873,13 +874,25 @@ fun BottomSheetPlayer(
                 coverInset,
                 tween(320), label = "metadataCoverSlot",
             )
+            // The title and artists are centered on the full screen width.
+            // A spacer the same width as the action buttons balances them
+            // on the left, so the text does not shift towards the right.
+            // Two buttons in the normal player, three with inline lyrics.
+            val actionsWidth by animateDpAsState(
+                if (showInlineLyrics) 144.dp else 96.dp,
+                tween(320), label = "metadataActionsSlot",
+            )
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                Spacer(Modifier.width(actionsWidth))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     if (!isLandscape) {
-                        Box(Modifier.size(coverSize).onGloballyPositioned(artworkPlacement::placeTarget))
+                        Box(
+                            Modifier.align(Alignment.CenterStart).size(coverSize)
+                                .onGloballyPositioned(artworkPlacement::placeTarget),
+                        )
                     }
                     Column(
                         Modifier.fillMaxWidth()
@@ -891,8 +904,7 @@ fun BottomSheetPlayer(
                                 layout(text.width + inset, text.height) {
                                     text.placeRelative(coverSlotWidth.value.roundToPx(), 0)
                                 }
-                            }
-                            .padding(end = 6.dp),
+                            },
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
@@ -900,6 +912,7 @@ fun BottomSheetPlayer(
                             style = if (showInlineLyrics) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                             color = playerContentColor,
                             fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
                             maxLines = 2, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }
                                 .testTag("sonet_player_title").combinedClickable(
@@ -916,26 +929,33 @@ fun BottomSheetPlayer(
                                 },
                             ),
                         )
-                        Row(Modifier.horizontalScroll(rememberScrollState())) {
-                            if (mediaMetadata.explicit) MIcon.Explicit()
-                            mediaMetadata.artists.forEachIndexed { index, artist ->
-                                Text(
-                                    artist.name + if (index < mediaMetadata.artists.lastIndex) ", " else "",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = playerContentColor.copy(alpha = 0.75f),
-                                    modifier = Modifier.combinedClickable(
-                                        onClick = {
-                                            artist.id?.takeIf { it.isNotBlank() }?.let {
-                                                navController.navigate("artist/$it")
-                                                state.collapseSoft()
-                                            }
-                                        },
-                                        onLongClick = {
-                                            clipboardManager.setPrimaryClip(ClipData.newPlainText(copiedArtistStr, artist.name))
-                                            Toast.makeText(context, copiedArtistStr, Toast.LENGTH_SHORT).show()
-                                        },
-                                    ),
-                                )
+                        // Centered as a group; still scrollable when the
+                        // artist list is wider than the available width.
+                        BoxWithConstraints(
+                            Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(Modifier.widthIn(max = maxWidth).horizontalScroll(rememberScrollState())) {
+                                if (mediaMetadata.explicit) MIcon.Explicit()
+                                mediaMetadata.artists.forEachIndexed { index, artist ->
+                                    Text(
+                                        artist.name + if (index < mediaMetadata.artists.lastIndex) ", " else "",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = playerContentColor.copy(alpha = 0.75f),
+                                        modifier = Modifier.combinedClickable(
+                                            onClick = {
+                                                artist.id?.takeIf { it.isNotBlank() }?.let {
+                                                    navController.navigate("artist/$it")
+                                                    state.collapseSoft()
+                                                }
+                                            },
+                                            onLongClick = {
+                                                clipboardManager.setPrimaryClip(ClipData.newPlainText(copiedArtistStr, artist.name))
+                                                Toast.makeText(context, copiedArtistStr, Toast.LENGTH_SHORT).show()
+                                            },
+                                        ),
+                                    )
+                                }
                             }
                         }
                     }
