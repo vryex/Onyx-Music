@@ -952,13 +952,17 @@ fun BottomSheetPlayer(
                         // pinned to the far left edge while the title
                         // is centered.
                         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Row(Modifier.widthIn(max = maxWidth), verticalAlignment = Alignment.CenterVertically) {
+                            // Plain local: maxWidth cannot be read inside
+                            // the Row below, where RowScope hides the
+                            // BoxWithConstraintsScope receiver.
+                            val lyricsRowWidth = maxWidth
+                            Row(Modifier.widthIn(max = lyricsRowWidth), verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     Modifier.size(coverSize)
                                         .onGloballyPositioned(artworkPlacement::placeTarget),
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                titleColumn(Modifier.widthIn(max = maxWidth - coverSize - 8.dp))
+                                titleColumn(Modifier.widthIn(max = lyricsRowWidth - coverSize - 8.dp))
                             }
                         }
                     } else {
