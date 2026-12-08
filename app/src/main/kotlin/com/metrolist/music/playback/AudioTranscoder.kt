@@ -17,6 +17,8 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
 import kotlin.math.min
 
@@ -98,17 +100,23 @@ fun isMp3EncoderAvailable(): Boolean =
  * before throwing. The temporary PCM file is always deleted.
  *
  * This is a suspend function so cancellation is honoured between codec
- * calls; the caller reports progress as an indeterminate spinner while
- * this runs, since the output size is not known up front.
+ * calls. [onProgress] reports the fraction of the song transcoded so
+ * far (decoding is the first half, encoding the second), so the
+ * export dialog can show a moving bar instead of a spinner.
  */
 suspend fun transcodeAudioToM4a(
     inputFile: File,
     outputFile: File,
+    onProgress: (Float) -> Unit = {},
 ) {
     val pcmFile = File.createTempFile("transcode-", ".pcm", outputFile.parentFile)
     try {
-        val (sampleRate, channelCount) = decodeToPcm(inputFile, pcmFile)
-        encodePcmToM4a(pcmFile, outputFile, sampleRate, channelCount)
+        val (sampleRate, channelCount) = decodeToPcm(inputFile, pcmFile) { fraction ->
+            onProgress(fraction * 0.5f)
+        }
+        encodePcmToM4a(pcmFile, outputFile, sampleRate, channelCount) { fraction ->
+            onProgress(0.5f + fraction * 0.5f)
+        }
         if (outputFile.length() <= 0L) {
             throw IOException("Transcoded M4A is empty")
         }
@@ -121,15 +129,53 @@ suspend fun transcodeAudioToM4a(
 }
 
 /**
- * Transcodes [inputFile] (Opus in WebM/Ogg, or any audio MediaExtractor
- * can read) to an MP3 file at [outputFile]. The input is decoded to
- * PCM with MediaCodec and re-encoded with the bundled LAME encoder
- * ([encodePcmToMp3WithLame]); the vendor MediaCodec encoder is only
- * used when the native library fails to load, and when neither exists
- * this throws — call [isMp3ExportAvailable] first, and fall back to
- * M4A instead of failing the export. A partially written [outputFile]
- * is deleted before throwing; the temporary PCM file is always
- * deleted.
+ * Transcodes [inputFile] to an MP3 file at [outputFile]. The bundled
+ * LAME encoder is the normal path (single pass, no temp file); the
+ * vendor MediaCodec encoder is only used when the native library
+ * fails to load, and when neither exists this throws — call
+ * [isMp3ExportAvailable] first, and fall back to M4A instead of
+ * failing the export. A partially written [outputFile] is deleted
+ * before throwing.
+ *
+ * [onProgress] reports the fraction of the song decoded so far, so
+ * the export dialog can show a moving bar instead of a spinner.
+ */
+suspend fun transcodeAudioToMp3(
+    inputFile: File,
+    outputFile: File,
+    onProgress: (Float) -> Unit = {},
+) {
+    when (selectMp3Encoder(LameMp3Encoder.isAvailable, isMp3EncoderAvailable())) {
+        Mp3Encoder.LAME -> transcodeAudioToMp3WithLame(inputFile, outputFile, onProgress)
+        Mp3Encoder.VENDOR -> {
+            val pcmFile = File.createTempFile("transcode-", ".pcm", outputFile.parentFile)
+            try {
+                val (sampleRate, channelCount) = decodeToPcm(inputFile, pcmFile) { fraction ->
+                    onProgress(fraction * 0.5f)
+                }
+                encodePcmToMp3(pcmFile, outputFile, sampleRate, channelCount) { fraction ->
+                    onProgress(0.5f + fraction * 0.5f)
+                }
+                if (outputFile.length() <= 0L) {
+                    throw IOException("Transcoded MP3 is empty")
+                }
+            } catch (error: Exception) {
+                runCatching { outputFile.delete() }
+                throw error
+            } finally {
+                runCatching { pcmFile.delete() }
+            }
+        }
+        Mp3Encoder.NONE -> throw IOException("No MP3 encoder on this device")
+    }
+}
+
+/**
+ * LAME path: decoding and encoding run in a single pass — each
+ * decoded PCM chunk goes straight into the encoder — so there is no
+ * temporary PCM file on disk at all. That is the slow part of the
+ * old design: a four-minute song decoded to ~40 MB of PCM that was
+ * written to flash and read back before encoding even started.
  *
  * No ffmpeg dependency is used on purpose: the ffmpeg-kit audio
  * package would add tens of MB of native libraries for all four ABIs
@@ -138,75 +184,129 @@ suspend fun transcodeAudioToM4a(
  * 3.100, built from source with NDK r27, is ~200 KB per ABI and
  * 16 KB-page compatible.
  */
-suspend fun transcodeAudioToMp3(
+private suspend fun transcodeAudioToMp3WithLame(
     inputFile: File,
     outputFile: File,
+    onProgress: (Float) -> Unit,
 ) {
-    val pcmFile = File.createTempFile("transcode-", ".pcm", outputFile.parentFile)
+    val extractor = MediaExtractor()
     try {
-        val (sampleRate, channelCount) = decodeToPcm(inputFile, pcmFile)
-        when (selectMp3Encoder(LameMp3Encoder.isAvailable, isMp3EncoderAvailable())) {
-            Mp3Encoder.LAME -> encodePcmToMp3WithLame(pcmFile, outputFile, sampleRate, channelCount)
-            Mp3Encoder.VENDOR -> encodePcmToMp3(pcmFile, outputFile, sampleRate, channelCount)
-            Mp3Encoder.NONE -> throw IOException("No MP3 encoder on this device")
-        }
-        if (outputFile.length() <= 0L) {
-            throw IOException("Transcoded MP3 is empty")
-        }
-    } catch (error: Exception) {
-        runCatching { outputFile.delete() }
-        throw error
-    } finally {
-        runCatching { pcmFile.delete() }
-    }
-}
-
-/**
- * Encodes the 16-bit PCM in [pcmFile] to MP3 at [outputFile] with the
- * bundled LAME encoder. PCM is fed in whole-frame chunks (8192
- * samples per channel); LAME returns 0 bytes while it is still
- * priming, and the remaining frames come out of [LameMp3Encoder.flush].
- * The output buffer is sized per LAME's rule of thumb (1.25x the
- * samples plus 7200 bytes). No ID3 tag is written here — LAME's
- * automatic tag writing is off, and the Kotlin ID3v2.3 writer adds
- * the tag after encoding.
- */
-private suspend fun encodePcmToMp3WithLame(
-    pcmFile: File,
-    outputFile: File,
-    sampleRate: Int,
-    channelCount: Int,
-) {
-    val handle = LameMp3Encoder.init(sampleRate, channelCount, MP3_BIT_RATE / 1000)
-    try {
-        FileInputStream(pcmFile).use { pcmIn ->
-            FileOutputStream(outputFile).use { mp3Out ->
-                val samplesPerChunk = 8192
-                val pcmBytes = ByteArray(samplesPerChunk * channelCount * 2)
-                val pcmShorts = ShortArray(samplesPerChunk * channelCount)
-                val mp3Buf = ByteArray(7200 + (samplesPerChunk * 5 / 4))
-                var remaining = pcmFile.length()
-                while (remaining > 0) {
-                    coroutineContext.ensureActive()
-                    val toRead = min(pcmBytes.size.toLong(), remaining).toInt()
-                    val read = readFully(pcmIn, pcmBytes, toRead)
-                    if (read <= 0) break
-                    remaining -= read
-                    val samples = read / (channelCount * 2)
-                    for (i in 0 until samples * channelCount) {
-                        val low = pcmBytes[i * 2].toInt() and 0xFF
-                        val high = pcmBytes[i * 2 + 1].toInt()
-                        pcmShorts[i] = ((high shl 8) or low).toShort()
+        extractor.setDataSource(inputFile.absolutePath)
+        val trackIndex =
+            (0 until extractor.trackCount).firstOrNull { index ->
+                extractor.getTrackFormat(index)
+                    .getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            } ?: throw IOException("No audio track in ${inputFile.name}")
+        extractor.selectTrack(trackIndex)
+        val inputFormat = extractor.getTrackFormat(trackIndex)
+        val inputMime = inputFormat.getString(MediaFormat.KEY_MIME)
+            ?: throw IOException("Audio track has no MIME type")
+        val sampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        val channelCount = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        val durationUs =
+            if (inputFormat.containsKey(MediaFormat.KEY_DURATION)) inputFormat.getLong(MediaFormat.KEY_DURATION) else -1L
+        val decoder = MediaCodec.createDecoderByType(inputMime)
+        try {
+            decoder.configure(inputFormat, null, null, 0)
+            decoder.start()
+            var handle = 0L
+            try {
+                handle = LameMp3Encoder.init(sampleRate, channelCount, MP3_BIT_RATE / 1000)
+                val bufferInfo = MediaCodec.BufferInfo()
+                var lastReported = 0f
+                fun report(fraction: Float) {
+                    val clamped = fraction.coerceIn(0f, 1f)
+                    if (clamped - lastReported >= 0.02f || clamped >= 1f) {
+                        lastReported = clamped
+                        onProgress(clamped)
                     }
-                    val written = LameMp3Encoder.encode(handle, pcmShorts, samples, mp3Buf)
-                    if (written > 0) mp3Out.write(mp3Buf, 0, written)
                 }
-                val flushed = LameMp3Encoder.flush(handle, mp3Buf)
-                if (flushed > 0) mp3Out.write(mp3Buf, 0, flushed)
+                FileOutputStream(outputFile).use { mp3Out ->
+                    var sawOutputEos = false
+                    var fedInputEos = false
+                    val pcmShorts = ShortArray(8192)
+                    while (!sawOutputEos) {
+                        coroutineContext.ensureActive()
+                        if (!fedInputEos) {
+                            val inIndex = decoder.dequeueInputBuffer(CODEC_TIMEOUT_US)
+                            if (inIndex >= 0) {
+                                val inputBuffer = decoder.getInputBuffer(inIndex)!!
+                                val sampleSize = extractor.readSampleData(inputBuffer, 0)
+                                if (sampleSize < 0) {
+                                    decoder.queueInputBuffer(
+                                        inIndex, 0, 0, 0,
+                                        MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+                                    )
+                                    fedInputEos = true
+                                } else {
+                                    decoder.queueInputBuffer(
+                                        inIndex, 0, sampleSize, extractor.sampleTime, 0,
+                                    )
+                                    extractor.advance()
+                                }
+                            }
+                        }
+                        val outIndex = decoder.dequeueOutputBuffer(bufferInfo, CODEC_TIMEOUT_US)
+                        when {
+                            outIndex >= 0 -> {
+                                val outputBuffer = decoder.getOutputBuffer(outIndex)!!
+                                if (bufferInfo.size > 0) {
+                                    val chunk = ByteArray(bufferInfo.size)
+                                    outputBuffer.position(bufferInfo.offset)
+                                    outputBuffer.limit(bufferInfo.offset + bufferInfo.size)
+                                    outputBuffer.get(chunk)
+                                    // Whole frames only: PCM16 is 2 bytes per
+                                    // sample, so an odd trailing byte is dropped.
+                                    val sampleCount = chunk.size / 2 - (chunk.size / 2) % channelCount
+                                    if (sampleCount > 0) {
+                                        val shorts = if (sampleCount <= pcmShorts.size) pcmShorts else ShortArray(sampleCount)
+                                        ByteBuffer.wrap(chunk, 0, sampleCount * 2)
+                                            .order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                                            .get(shorts, 0, sampleCount)
+                                        val samplesPerChannel = sampleCount / channelCount
+                                        val mp3Buf = ByteArray(7200 + samplesPerChannel * 5 / 4)
+                                        val written = LameMp3Encoder.encode(handle, shorts, samplesPerChannel, mp3Buf)
+                                        if (written > 0) mp3Out.write(mp3Buf, 0, written)
+                                    }
+                                    if (durationUs > 0) report(bufferInfo.presentationTimeUs.toFloat() / durationUs)
+                                }
+                                if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
+                                    sawOutputEos = true
+                                }
+                                decoder.releaseOutputBuffer(outIndex, false)
+                            }
+                            outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                                val outputFormat = decoder.outputFormat
+                                val pcmEncoding = outputFormat.getInteger(
+                                    MediaFormat.KEY_PCM_ENCODING,
+                                    AudioFormat.ENCODING_PCM_16BIT,
+                                )
+                                if (pcmEncoding != AudioFormat.ENCODING_PCM_16BIT) {
+                                    throw IOException("Unsupported decoded PCM encoding: $pcmEncoding")
+                                }
+                            }
+                        }
+                    }
+                    val mp3Buf = ByteArray(7200 + 1152 * 5 / 4)
+                    val flushed = LameMp3Encoder.flush(handle, mp3Buf)
+                    if (flushed > 0) mp3Out.write(mp3Buf, 0, flushed)
+                    report(1f)
+                }
+                if (outputFile.length() <= 0L) {
+                    throw IOException("Transcoded MP3 is empty")
+                }
+            } catch (error: Exception) {
+                runCatching { outputFile.delete() }
+                throw error
+            } finally {
+                LameMp3Encoder.close(handle)
             }
+        } finally {
+            runCatching { decoder.stop() }
+            runCatching { decoder.release() }
         }
     } finally {
-        LameMp3Encoder.close(handle)
+        runCatching { extractor.release() }
     }
 }
 
@@ -221,6 +321,7 @@ private suspend fun encodePcmToMp3(
     outputFile: File,
     sampleRate: Int,
     channelCount: Int,
+    onProgress: (Float) -> Unit = {},
 ) {
     val encoderFormat =
         MediaFormat.createAudioFormat(
@@ -235,6 +336,15 @@ private suspend fun encodePcmToMp3(
     encoder.start()
     val bufferInfo = MediaCodec.BufferInfo()
     val bytesPerFrame = channelCount * 2
+    val totalFrames = pcmFile.length() / bytesPerFrame
+    var lastReported = 0f
+    fun report(fraction: Float) {
+        val clamped = fraction.coerceIn(0f, 1f)
+        if (clamped - lastReported >= 0.02f || clamped >= 1f) {
+            lastReported = clamped
+            onProgress(clamped)
+        }
+    }
     try {
         FileInputStream(pcmFile).use { pcmIn ->
             FileOutputStream(outputFile).use { mp3Out ->
@@ -269,6 +379,7 @@ private suspend fun encodePcmToMp3(
                                     0,
                                 )
                                 framesFed += read / bytesPerFrame
+                                if (totalFrames > 0) report(framesFed.toFloat() / totalFrames)
                             }
                         }
                     }
@@ -311,6 +422,7 @@ private suspend fun encodePcmToMp3(
 private suspend fun decodeToPcm(
     inputFile: File,
     pcmFile: File,
+    onProgress: (Float) -> Unit = {},
 ): Pair<Int, Int> {
     val extractor = MediaExtractor()
     extractor.setDataSource(inputFile.absolutePath)
@@ -325,12 +437,22 @@ private suspend fun decodeToPcm(
         ?: throw IOException("Audio track has no MIME type")
     val sampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
     val channelCount = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+    val durationUs =
+        if (inputFormat.containsKey(MediaFormat.KEY_DURATION)) inputFormat.getLong(MediaFormat.KEY_DURATION) else -1L
 
     val decoder = MediaCodec.createDecoderByType(inputMime)
     decoder.configure(inputFormat, null, null, 0)
     decoder.start()
     val bufferInfo = MediaCodec.BufferInfo()
     var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
+    var lastReported = 0f
+    fun report(fraction: Float) {
+        val clamped = fraction.coerceIn(0f, 1f)
+        if (clamped - lastReported >= 0.02f || clamped >= 1f) {
+            lastReported = clamped
+            onProgress(clamped)
+        }
+    }
     try {
         FileOutputStream(pcmFile).use { pcmOut ->
             var sawOutputEos = false
@@ -366,6 +488,7 @@ private suspend fun decodeToPcm(
                             outputBuffer.limit(bufferInfo.offset + bufferInfo.size)
                             outputBuffer.get(chunk)
                             pcmOut.write(chunk)
+                            if (durationUs > 0) report(bufferInfo.presentationTimeUs.toFloat() / durationUs)
                         }
                         if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
                             sawOutputEos = true
@@ -404,6 +527,7 @@ private suspend fun encodePcmToM4a(
     outputFile: File,
     sampleRate: Int,
     channelCount: Int,
+    onProgress: (Float) -> Unit = {},
 ) {
     val encoderFormat =
         MediaFormat.createAudioFormat(
@@ -423,6 +547,15 @@ private suspend fun encodePcmToM4a(
     val muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
     val bufferInfo = MediaCodec.BufferInfo()
     val bytesPerFrame = channelCount * 2
+    val totalFrames = pcmFile.length() / bytesPerFrame
+    var lastReported = 0f
+    fun report(fraction: Float) {
+        val clamped = fraction.coerceIn(0f, 1f)
+        if (clamped - lastReported >= 0.02f || clamped >= 1f) {
+            lastReported = clamped
+            onProgress(clamped)
+        }
+    }
     var muxerStarted = false
     var muxerTrack = -1
     try {
@@ -458,6 +591,7 @@ private suspend fun encodePcmToM4a(
                                 0,
                             )
                             framesFed += read / bytesPerFrame
+                            if (totalFrames > 0) report(framesFed.toFloat() / totalFrames)
                         }
                     }
                 }

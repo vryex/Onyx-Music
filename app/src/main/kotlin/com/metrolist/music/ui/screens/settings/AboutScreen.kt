@@ -154,6 +154,58 @@ fun AboutScreen(navController: NavController) {
                 }
             }
         }
+        Spacer(Modifier.height(16.dp))
+        ElevatedCard(
+            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Surface(
+                    modifier = Modifier.size(104.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.github), null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.fillMaxSize().padding(30.dp),
+                    )
+                }
+                Text(
+                    "TehSupR1",
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "Colaborador",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            links.openUri("https://github.com/TehSupR1")
+                        },
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(painterResource(R.drawable.github), contentDescription = null)
+                        Spacer(Modifier.size(12.dp))
+                        Text("TehSupR1", style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(30.dp))
         Material3SettingsGroup(
             title = stringResource(R.string.community_and_info),

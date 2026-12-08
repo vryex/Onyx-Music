@@ -61,7 +61,7 @@ internal class SpotifyTrackResolver(
         }
         suspend fun following(page: SpotifySearchPage?, videos: Boolean): SongItem? {
             var token = page?.continuation
-            repeat(2) {
+            repeat(1) {
                 val next = token ?: return null
                 if (requests >= MAX_REQUESTS || !visited.add("continuation:$next")) return null
                 requests++
@@ -88,17 +88,22 @@ internal class SpotifyTrackResolver(
         val variants = listOf("$title ${track.artists.joinToString(" ")}", "${track.artists.first()} - $title", "\"$title\" ${track.artists.first()}")
             .filter { SpotifyImportRules.normalized(it) !in setOf(SpotifyImportRules.normalized(original), SpotifyImportRules.normalized(cleaned)) || it.contains('"') }
             .distinct()
-        for (videos in listOf(false, true)) {
-            for (variant in variants) {
-                val page = query(variant, videos) ?: continue
-                best(page, videos)?.let { return SpotifyResolution(song = it) }
-                following(page, videos)?.let { return SpotifyResolution(song = it) }
-            }
+        for (variant in variants) {
+            val page = query(variant, false) ?: continue
+            best(page, false)?.let { return SpotifyResolution(song = it) }
+            following(page, false)?.let { return SpotifyResolution(song = it) }
         }
         return SpotifyResolution(failure = failures.maxByOrNull { it.ordinal } ?: SpotifyMatchFailure.NO_RESULTS)
     }
 
-    private companion object { const val MAX_REQUESTS = 16 }
+    /**
+     * Hard cap on searches for one track: the quick queries, one
+     * continuation page each, one video search and one title variant.
+     * A library import multiplies this by the number of songs, so a
+     * generous cap here is what saturates the server — keep it small
+     * and let the manual retry handle the hard cases.
+     */
+    private companion object { const val MAX_REQUESTS = 8 }
 
     private suspend fun <T> retry(block: suspend () -> T): T {
         repeat(3) { attempt ->

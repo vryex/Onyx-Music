@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
-        android:pathData="M12,2A10,10 0,1 1,11.99 2ZM12,6A6,6 0,1 0,12.01 6Z"/>
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M17.9,2.4 L21.6,6.1 L6.1,21.6 L2.4,17.9 Z"/>
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Sonet · S BLANCA sobre fondo transparente · marca en la
+         notificación del reproductor, el arte de reserva y las
+         imágenes para compartir. Antes aquí estaba la marca de
+         Metrolist; ahora todo lo que usaba este icono muestra la S
+         de Sonet. S blanca pura: la notificación la tiñe en blanco. -->
+    <path
+        android:pathData="M76,32 L52,32 C40,32 34,39 34,47 C34,55 41,59 52,61 L60,63 C71,65 78,69 78,77 C78,85 70,90 57,90 L34,90"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="12"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

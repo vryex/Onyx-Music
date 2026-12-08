@@ -2,14 +2,11 @@ package com.metrolist.music.ui.screens
 
 import android.Manifest
 import android.os.Build
-import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalConfiguration
-import android.net.Uri
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.platform.LocalContext
 
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,11 +23,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,9 +58,7 @@ fun SpotifyImportScreen(navController: NavController, viewModel: SpotifyImportVi
     val connectionFailures by com.metrolist.music.utils.YouTubeConnectionDiagnostics.failures.collectAsState()
     val likedCount by viewModel.likedCount.collectAsState()
     val context = LocalContext.current
-    val acceptedMessage = stringResource(R.string.spotify_import_callback_success)
-    val rejectedMessage = stringResource(R.string.spotify_import_callback_invalid)
-    var showHelp by rememberSaveable { mutableStateOf(false) }
+    var link by rememberSaveable { mutableStateOf(state.playlistLink) }
     var notificationDenied by rememberSaveable { mutableStateOf(false) }
     val configuration = LocalConfiguration.current
     val localeTag = configuration.locales[0].toLanguageTag()
@@ -79,11 +73,6 @@ fun SpotifyImportScreen(navController: NavController, viewModel: SpotifyImportVi
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else viewModel.import()
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::chooseFile) }
-    if (showHelp) AlertDialog(shape = RoundedCornerShape(24.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, onDismissRequest = { showHelp = false },
-        title = { Text(stringResource(R.string.spotify_import_export_help)) },
-        text = { Text(stringResource(R.string.spotify_import_export_steps)) },
-        confirmButton = { TextButton(onClick = { showHelp = false }) { Text(stringResource(R.string.spotify_import_help_done)) } })
     Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0),
         modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("sonet_spotify_import"), topBar = {
             TopAppBar(title = { Text(stringResource(R.string.spotify_import_title)) }, navigationIcon = {
@@ -96,23 +85,17 @@ fun SpotifyImportScreen(navController: NavController, viewModel: SpotifyImportVi
             item { Text(stringResource(R.string.spotify_import_description)) }
             item { Text(stringResource(R.string.spotify_import_background_help)) }
             if (notificationDenied) item { Text(stringResource(R.string.spotify_import_notification_denied), modifier = Modifier.testTag("sonet_spotify_notification_denied")) }
-            item { Button(shape = RoundedCornerShape(24.dp), modifier = Modifier.testTag("sonet_spotify_connect"), enabled = !state.busy, onClick = {
-                viewModel.connect(acceptedMessage, rejectedMessage) { url ->
-                    try { CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url)) }
-                    catch (_: android.content.ActivityNotFoundException) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                }
-            }) { Text(stringResource(R.string.spotify_import_connect)) } }
-            item { Text(stringResource(R.string.spotify_import_csv_fallback)) }
-            item { TextButton(modifier = Modifier.testTag("sonet_spotify_export_help"), onClick = { showHelp = true }) {
-                Text(stringResource(R.string.spotify_import_export_help))
-            } }
-            item { TextButton(modifier = Modifier.testTag("sonet_spotify_choose_file"), enabled = !state.busy,
-                onClick = { picker.launch(arrayOf("text/csv", "text/comma-separated-values", "application/csv", "text/plain", "application/octet-stream", "*/*")) }) {
-                Text(stringResource(R.string.spotify_import_choose_file))
+            item { OutlinedTextField(value = link, onValueChange = { link = it },
+                modifier = Modifier.fillMaxWidth().testTag("sonet_spotify_playlist_link"),
+                label = { Text(stringResource(R.string.spotify_import_playlist_hint)) },
+                singleLine = true, enabled = !state.busy) }
+            item { Button(shape = RoundedCornerShape(24.dp), modifier = Modifier.testTag("sonet_spotify_load_playlist"),
+                enabled = !state.busy && link.isNotBlank(), onClick = { viewModel.loadPlaylist(link) }) {
+                Text(stringResource(R.string.spotify_import_load_playlist))
             } }
             if (state.validSongs > 0) {
                 item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (state.spotifySource) stringResource(R.string.spotify_import_spotify_library) else if (state.fileName.isBlank()) stringResource(R.string.spotify_import_selected_file) else state.fileName)
+                    Text(state.playlistName)
                     Text(stringResource(R.string.spotify_import_preview, state.validSongs, state.skippedRows))
                     state.preview.forEach { Text(it) }
                 } }
@@ -124,13 +107,7 @@ fun SpotifyImportScreen(navController: NavController, viewModel: SpotifyImportVi
                 if (!state.loading && state.progress.total > 0) {
                     LinearProgressIndicator(progress = { state.progress.processed.toFloat() / state.progress.total }, modifier = Modifier.fillMaxWidth())
                 } else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text(stringResource(when {
-                    state.authorizing -> R.string.spotify_import_authorizing
-                    state.connecting -> R.string.spotify_import_fetching
-                    state.loading -> R.string.spotify_import_reading
-                    else -> R.string.spotify_import_running
-                }))
-                if (state.connecting && !state.authorizing) Text(stringResource(R.string.spotify_import_fetch_progress, state.loaded, state.loadTotal))
+                Text(stringResource(if (state.loading) R.string.spotify_import_playlist_loading else R.string.spotify_import_running))
                 if (state.backgroundImport) TextButton(modifier = Modifier.testTag("sonet_spotify_pause"), onClick = viewModel::pause) {
                     Text(stringResource(R.string.spotify_import_pause))
                 }
@@ -158,22 +135,14 @@ fun SpotifyImportScreen(navController: NavController, viewModel: SpotifyImportVi
             if (state.resumable) item { Text(stringResource(R.string.spotify_import_paused)) }
             if (state.cancelled) item { Text(stringResource(R.string.spotify_import_cancelled)) }
             state.error?.let { error -> item { Text(stringResource(when (error) {
-                SpotifyFailure.FILE_TOO_LARGE -> R.string.spotify_import_file_too_large
-                SpotifyFailure.TOO_MANY_ROWS -> R.string.spotify_import_too_many_rows
-                SpotifyFailure.INVALID_CSV -> R.string.spotify_import_invalid_csv
-                SpotifyFailure.MISSING_COLUMNS -> R.string.spotify_import_missing_columns
-                SpotifyFailure.EMPTY_FILE -> R.string.spotify_import_empty_file
-                SpotifyFailure.FILE_READ -> R.string.spotify_import_file_read_error
                 SpotifyFailure.NETWORK -> R.string.spotify_import_network
                 SpotifyFailure.RESPONSE -> R.string.spotify_import_error
-                SpotifyFailure.DENIED -> R.string.spotify_import_denied
-                SpotifyFailure.AUTHORIZATION -> R.string.spotify_import_authorization_error
                 SpotifyFailure.FORBIDDEN -> if (connectionFailures["import"] != null) R.string.youtube_import_rejected else R.string.spotify_import_forbidden
                 SpotifyFailure.RATE_LIMIT -> if (connectionFailures["import"] != null) R.string.youtube_import_rate_limit else R.string.spotify_import_rate_limit
-                SpotifyFailure.TIMEOUT -> R.string.spotify_import_timeout
-                SpotifyFailure.PORT_BUSY -> R.string.spotify_import_port_busy
                 SpotifyFailure.EMPTY_LIBRARY -> R.string.spotify_import_empty_library
-                SpotifyFailure.INCOMPLETE_LIBRARY -> R.string.spotify_import_incomplete_library
+                SpotifyFailure.INVALID_LINK -> R.string.spotify_import_invalid_link
+                SpotifyFailure.PLAYLIST_NOT_FOUND -> R.string.spotify_import_playlist_unavailable
+                else -> R.string.spotify_import_error
             })) } }
             if (state.error in setOf(SpotifyFailure.NETWORK, SpotifyFailure.RESPONSE, SpotifyFailure.FORBIDDEN, SpotifyFailure.RATE_LIMIT)) {
                 connectionFailures["import"]?.let { code -> item {

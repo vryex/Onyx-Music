@@ -1,23 +1,20 @@
 package com.metrolist.music.viewmodels
 
-import android.content.Context
-import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.metrolist.music.db.MusicDatabase
-import com.metrolist.music.spotify.SpotifyCsvParser
 import com.metrolist.music.spotify.SpotifyFailure
 import com.metrolist.music.spotify.SpotifyImportException
 import com.metrolist.music.spotify.SpotifyImportProgress
 import com.metrolist.music.spotify.SpotifyImportManager
 import com.metrolist.music.spotify.SpotifyImportForegroundService
 import com.metrolist.music.spotify.SpotifyImportPhase
+import com.metrolist.music.spotify.SpotifyPlaylistClient
 import com.metrolist.music.spotify.SpotifyTrack
-import com.metrolist.music.spotify.SpotifyOAuth
-import com.metrolist.music.spotify.SpotifySavedTracksClient
+import com.metrolist.music.spotify.parseSpotifyPlaylistId
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,14 +27,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import javax.inject.Inject
 
 data class SpotifyImportState(
-    val fileName: String = "", val validSongs: Int = 0, val skippedRows: Int = 0, val preview: List<String> = emptyList(),
+    val playlistLink: String = "", val playlistName: String = "", val validSongs: Int = 0, val skippedRows: Int = 0, val preview: List<String> = emptyList(),
     val busy: Boolean = false, val loading: Boolean = false, val complete: Boolean = false, val cancelled: Boolean = false,
-    val spotifySource: Boolean = false, val connecting: Boolean = false, val authorizing: Boolean = false,
-    val loaded: Int = 0, val loadTotal: Int = 0, val pendingSongs: Int? = null,
+    val pendingSongs: Int? = null,
     val resumable: Boolean = false, val backgroundImport: Boolean = false,
     val error: SpotifyFailure? = null, val progress: SpotifyImportProgress = SpotifyImportProgress(),
 )
@@ -56,17 +51,16 @@ class SpotifyImportViewModel @Inject constructor(
     private var previewActive = false
     private var sourceLoading = false
     private var localeTag = ""
-    @Volatile private var oauth: SpotifyOAuth? = null
 
     init {
         viewModelScope.launch {
             manager.awaitRestored()
             manager.state.collect { snapshot ->
                 if (snapshot.id.isNotBlank() && !previewActive && !sourceLoading) {
-                    mutableState.update { it.copy(fileName = snapshot.fileName, spotifySource = snapshot.spotifySource,
+                    mutableState.update { it.copy(playlistName = snapshot.fileName,
                         validSongs = snapshot.progress.total, skippedRows = snapshot.skippedRows,
                         preview = snapshot.remaining.take(5).map { track -> "${track.title} — ${track.artists.joinToString()}" },
-                        busy = snapshot.active, loading = false, connecting = false, authorizing = false,
+                        busy = snapshot.active, loading = false,
                         complete = snapshot.phase == SpotifyImportPhase.COMPLETE,
                         cancelled = snapshot.phase == SpotifyImportPhase.CANCELLED,
                         resumable = snapshot.phase == SpotifyImportPhase.PAUSED,
@@ -84,78 +78,39 @@ class SpotifyImportViewModel @Inject constructor(
         manager.setLocale(languageTag)
     }
 
-    fun connect(acceptedMessage: String, rejectedMessage: String, openBrowser: (String) -> Unit) {
+    /**
+     * Loads a public playlist from its link, with no Spotify account:
+     * the playlist id comes from the pasted link and the track list
+     * from the playlist's public page. A bad link is a plain input
+     * error, not a fetch, so it never touches the network.
+     */
+    fun loadPlaylist(link: String) {
         if (job?.isActive == true || manager.state.value.active) return
-        oauth?.close(); oauth = null
+        val playlistId = parseSpotifyPlaylistId(link)
+        if (playlistId == null) {
+            mutableState.update { it.copy(playlistLink = link, error = SpotifyFailure.INVALID_LINK) }
+            return
+        }
         com.metrolist.music.utils.YouTubeConnectionDiagnostics.clear("import")
         sourceLoading = true
-        mutableState.value = state.value.copy(busy = true, loading = true, connecting = true, authorizing = true,
-            cancelled = false, error = null, loaded = 0, loadTotal = 0)
+        mutableState.value = state.value.copy(playlistLink = link, busy = true, loading = true, cancelled = false, error = null)
         job = viewModelScope.launch {
             try {
-                val callback = withContext(Dispatchers.IO) {
-                    SpotifyOAuth(acceptedMessage, rejectedMessage).also { oauth = it }
-                }
-                openBrowser(callback.authorizationUrl())
-                val code = callback.awaitCode()
-                mutableState.value = state.value.copy(authorizing = false)
-                val client = SpotifySavedTracksClient()
-                val token = client.exchange(code, callback.verifier)
-                val saved = client.load(token) { loaded, total -> mutableState.value = state.value.copy(loaded = loaded, loadTotal = total) }
-                tracks = saved.tracks
+                val playlist = withContext(Dispatchers.IO) { SpotifyPlaylistClient().loadPlaylist(playlistId) }
+                tracks = playlist.tracks
                 previewActive = true
-                mutableState.value = state.value.copy(fileName = "", spotifySource = true, validSongs = tracks.size,
-                    skippedRows = saved.skipped, preview = tracks.take(5).map { "${it.title} — ${it.artists.joinToString()}" },
-                    complete = false, resumable = false, backgroundImport = false, pendingSongs = null, progress = SpotifyImportProgress())
+                mutableState.value = state.value.copy(playlistName = playlist.name,
+                    complete = false, resumable = false, backgroundImport = false, pendingSongs = null, progress = SpotifyImportProgress(),
+                    validSongs = tracks.size, skippedRows = playlist.skipped,
+                    preview = tracks.take(5).map { "${it.title} — ${it.artists.joinToString()}" })
             } catch (error: CancellationException) { throw error
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 mutableState.value = state.value.copy(error = (error as? SpotifyImportException)?.reason ?: SpotifyFailure.RESPONSE)
             } finally {
                 sourceLoading = false
-                oauth?.finish()
-                mutableState.value = state.value.copy(busy = false, loading = false, connecting = false, authorizing = false)
+                mutableState.value = state.value.copy(busy = false, loading = false)
             }
-        }
-    }
-
-    fun chooseFile(uri: Uri) {
-        if (job?.isActive == true || manager.state.value.active) return
-        com.metrolist.music.utils.YouTubeConnectionDiagnostics.clear("import")
-        sourceLoading = true
-        mutableState.value = state.value.copy(busy = true, loading = true, cancelled = false, error = null)
-        job = viewModelScope.launch {
-            try {
-                val (fileName, preview) = withContext(Dispatchers.IO) {
-                    val coroutine = currentCoroutineContext()
-                    val fileName = runCatching {
-                        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                            if (cursor.moveToFirst()) cursor.getString(0) else ""
-                        }.orEmpty()
-                    }.getOrDefault("")
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
-                        val output = ByteArrayOutputStream()
-                        val buffer = ByteArray(8192)
-                        while (true) {
-                            coroutine.ensureActive()
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            if (output.size() + count > SpotifyCsvParser.MAX_BYTES) throw SpotifyImportException(SpotifyFailure.FILE_TOO_LARGE)
-                            output.write(buffer, 0, count)
-                        }
-                        output.toByteArray()
-                    } ?: throw SpotifyImportException(SpotifyFailure.FILE_READ)
-                    fileName to SpotifyCsvParser.parse(bytes) { coroutine.ensureActive() }
-                }
-                tracks = preview.tracks
-                previewActive = true
-                mutableState.value = state.value.copy(fileName = fileName, spotifySource = false, complete = false, resumable = false, backgroundImport = false, pendingSongs = null, progress = SpotifyImportProgress(), validSongs = tracks.size, skippedRows = preview.skippedRows,
-                    preview = tracks.take(5).map { "${it.title} — ${it.artists.joinToString()}" })
-            } catch (error: CancellationException) { throw error
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                mutableState.value = state.value.copy(error = (error as? SpotifyImportException)?.reason ?: SpotifyFailure.FILE_READ)
-            } finally { sourceLoading = false; mutableState.value = state.value.copy(busy = false, loading = false) }
         }
     }
 
@@ -169,7 +124,7 @@ class SpotifyImportViewModel @Inject constructor(
                 if (previewActive) {
                     val preview = state.value
                     val prepared = withContext(Dispatchers.IO) {
-                        manager.prepare(tracks, preview.fileName, preview.spotifySource, preview.skippedRows, localeTag)
+                        manager.prepare(tracks, preview.playlistName, true, preview.skippedRows, localeTag)
                     }
                     if (!prepared) return@launch
                     previewActive = false
@@ -191,9 +146,7 @@ class SpotifyImportViewModel @Inject constructor(
 
     fun cancel() {
         job?.cancel()
-        oauth?.close()
         if (manager.state.value.active) manager.requestStop(paused = false)
         else mutableState.value = state.value.copy(cancelled = true)
     }
-    override fun onCleared() { oauth?.close(); super.onCleared() }
 }

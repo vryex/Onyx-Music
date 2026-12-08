@@ -5,7 +5,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 internal class SpotifyRequestPacer(
-    private val intervalMillis: Long = 150,
+    private val intervalMillis: Long = 500,
     private val clockNanos: () -> Long = System::nanoTime,
     private val wait: suspend (Long) -> Unit = { delay(it) },
 ) {

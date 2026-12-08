@@ -790,15 +790,29 @@ constructor(
             // of failing the export.
             val mp3Fallback = targetFormat == MP3_EXPORT_FORMAT && !isMp3ExportAvailable()
             val effectiveFormat = if (mp3Fallback) M4A_EXPORT_FORMAT else targetFormat
-            updateAudioExport(songId, AudioExportState(AudioExportStatus.EXPORTING))
+            // The transcode reports its fraction of the song done; map it
+            // onto the source file's bytes so the dialog shows a moving
+            // bar while decoding and encoding instead of a spinner.
+            val sourceLength = sourceFile.length()
+            val reportTranscode = { fraction: Float ->
+                updateAudioExport(
+                    songId,
+                    AudioExportState(
+                        AudioExportStatus.EXPORTING,
+                        bytesCopied = (fraction * sourceLength).toLong(),
+                        totalBytes = sourceLength,
+                    ),
+                )
+            }
+            updateAudioExport(songId, AudioExportState(AudioExportStatus.EXPORTING, totalBytes = sourceLength))
             val outputFile =
                 File(tempDir, "$songId-output-${System.nanoTime()}.${effectiveFormat.extension}")
             // Cancellation must still cancel the export, not silently fall
             // back to the original file.
             val transcoded = try {
                 when (effectiveFormat) {
-                    M4A_EXPORT_FORMAT -> transcodeAudioToM4a(sourceFile, outputFile)
-                    MP3_EXPORT_FORMAT -> transcodeAudioToMp3(sourceFile, outputFile)
+                    M4A_EXPORT_FORMAT -> transcodeAudioToM4a(sourceFile, outputFile, reportTranscode)
+                    MP3_EXPORT_FORMAT -> transcodeAudioToMp3(sourceFile, outputFile, reportTranscode)
                     else -> throw IOException("Unsupported export target: $effectiveFormat")
                 }
                 outputFile.length() > 0L
