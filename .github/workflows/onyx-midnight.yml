@@ -132,12 +132,7 @@ jobs:
           ram-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: false
-          script: |
-            if [ "$GITHUB_REF_NAME" = 'feat/sonet-black-glass' ]; then
-              adb shell wm size 1080x2340
-              adb shell wm density 420
-            fi
-            python3 .github/scripts/onyx_smoke.py
+          script: python3 .github/scripts/onyx_smoke.py
       - name: Upload screenshots and runtime logs
         if: always()
         uses: actions/upload-artifact@v4

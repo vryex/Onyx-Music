@@ -63,6 +63,10 @@ def scroll_to_label(root, label, name='find-control', max_swipes=6):
     raise AssertionError('Missing control after scrolling: ' + label)
 
 
+if os.environ.get('GITHUB_REF_NAME') == 'feat/sonet-black-glass':
+    adb('shell', 'wm', 'size', '1080x2340')
+    adb('shell', 'wm', 'density', '420')
+
 adb('install', '-r', 'dist/Sonet.apk')
 adb('shell', 'pm', 'grant', PACKAGE, 'android.permission.POST_NOTIFICATIONS', check=False)
 adb('logcat', '-c')
