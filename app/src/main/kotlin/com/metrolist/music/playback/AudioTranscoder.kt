@@ -28,12 +28,45 @@ private const val MP3_BIT_RATE = 192_000
 
 private const val CODEC_TIMEOUT_US = 10_000L
 
+/** Which encoder a [transcodeAudioToMp3] call will use. */
+enum class Mp3Encoder {
+    /** The LAME encoder bundled in the app: works on every phone. */
+    LAME,
+
+    /** The phone vendor's MediaCodec encoder, if it has one. */
+    VENDOR,
+
+    /** No MP3 encoder at all: the export must fall back to M4A. */
+    NONE,
+}
+
+/**
+ * Pure encoder choice: LAME first (it is bundled, so it is there on
+ * every phone), then the vendor encoder, then none. Kept pure so it
+ * is unit-testable on the JVM, where neither the native library nor
+ * MediaCodec exists.
+ */
+fun selectMp3Encoder(lameAvailable: Boolean, vendorAvailable: Boolean): Mp3Encoder =
+    when {
+        lameAvailable -> Mp3Encoder.LAME
+        vendorAvailable -> Mp3Encoder.VENDOR
+        else -> Mp3Encoder.NONE
+    }
+
+/**
+ * Whether MP3 export is possible on this phone: the bundled LAME
+ * encoder makes it true on every phone where the native library
+ * loads, with the vendor encoder as a second chance.
+ */
+fun isMp3ExportAvailable(): Boolean =
+    selectMp3Encoder(LameMp3Encoder.isAvailable, isMp3EncoderAvailable()) != Mp3Encoder.NONE
+
 /**
  * Whether this phone has a hardware or software MP3 encoder. Android
  * ships no MP3 encoder in the framework — AOSP has none — so this is
  * only true on devices whose vendor (e.g. Qualcomm, Samsung) bundles
- * one. Callers must fall back to M4A when this is false, never fail
- * the export or ship a file that is not really MP3.
+ * one. It is now only a fallback for the bundled LAME encoder, not
+ * the thing MP3 export depends on.
  */
 fun isMp3EncoderAvailable(): Boolean =
     runCatching {
@@ -48,9 +81,9 @@ fun isMp3EncoderAvailable(): Boolean =
  * can read) to an AAC-in-MP4 file at [outputFile], using only framework
  * APIs — MediaExtractor, MediaCodec and MediaMuxer — so there is no new
  * dependency and no native library to ship. Android has no framework MP3
- * encoder, so MP3 exports use the device vendor's encoder when one
- * exists ([transcodeAudioToMp3]) and fall back to this M4A path when it
- * does not.
+ * encoder, so MP3 exports use the bundled LAME encoder
+ * ([transcodeAudioToMp3]) and fall back to this M4A path only when
+ * no MP3 encoder exists at all.
  *
  * Done in two phases — decode the whole input to a temporary PCM file,
  * then encode that PCM to AAC — so the decoder and encoder never have
@@ -89,29 +122,34 @@ suspend fun transcodeAudioToM4a(
 
 /**
  * Transcodes [inputFile] (Opus in WebM/Ogg, or any audio MediaExtractor
- * can read) to an MP3 file at [outputFile], using only framework APIs:
- * the input is decoded to PCM with MediaCodec and re-encoded with the
- * device's MP3 encoder, if it has one. Throws when there is no MP3
- * encoder — call [isMp3EncoderAvailable] first, and fall back to M4A
- * instead of failing the export. A partially written [outputFile] is
- * deleted before throwing; the temporary PCM file is always deleted.
+ * can read) to an MP3 file at [outputFile]. The input is decoded to
+ * PCM with MediaCodec and re-encoded with the bundled LAME encoder
+ * ([encodePcmToMp3WithLame]); the vendor MediaCodec encoder is only
+ * used when the native library fails to load, and when neither exists
+ * this throws — call [isMp3ExportAvailable] first, and fall back to
+ * M4A instead of failing the export. A partially written [outputFile]
+ * is deleted before throwing; the temporary PCM file is always
+ * deleted.
  *
- * No ffmpeg/LAME dependency is used on purpose: the ffmpeg-kit audio
+ * No ffmpeg dependency is used on purpose: the ffmpeg-kit audio
  * package would add tens of MB of native libraries for all four ABIs
  * to a 22 MB app, the original library is retired, and its 6.0 native
- * libraries predate Android's 16 KB page-size requirement.
+ * libraries predate Android's 16 KB page-size requirement. LAME
+ * 3.100, built from source with NDK r27, is ~200 KB per ABI and
+ * 16 KB-page compatible.
  */
 suspend fun transcodeAudioToMp3(
     inputFile: File,
     outputFile: File,
 ) {
-    if (!isMp3EncoderAvailable()) {
-        throw IOException("No MP3 encoder on this device")
-    }
     val pcmFile = File.createTempFile("transcode-", ".pcm", outputFile.parentFile)
     try {
         val (sampleRate, channelCount) = decodeToPcm(inputFile, pcmFile)
-        encodePcmToMp3(pcmFile, outputFile, sampleRate, channelCount)
+        when (selectMp3Encoder(LameMp3Encoder.isAvailable, isMp3EncoderAvailable())) {
+            Mp3Encoder.LAME -> encodePcmToMp3WithLame(pcmFile, outputFile, sampleRate, channelCount)
+            Mp3Encoder.VENDOR -> encodePcmToMp3(pcmFile, outputFile, sampleRate, channelCount)
+            Mp3Encoder.NONE -> throw IOException("No MP3 encoder on this device")
+        }
         if (outputFile.length() <= 0L) {
             throw IOException("Transcoded MP3 is empty")
         }
@@ -120,6 +158,55 @@ suspend fun transcodeAudioToMp3(
         throw error
     } finally {
         runCatching { pcmFile.delete() }
+    }
+}
+
+/**
+ * Encodes the 16-bit PCM in [pcmFile] to MP3 at [outputFile] with the
+ * bundled LAME encoder. PCM is fed in whole-frame chunks (8192
+ * samples per channel); LAME returns 0 bytes while it is still
+ * priming, and the remaining frames come out of [LameMp3Encoder.flush].
+ * The output buffer is sized per LAME's rule of thumb (1.25x the
+ * samples plus 7200 bytes). No ID3 tag is written here — LAME's
+ * automatic tag writing is off, and the Kotlin ID3v2.3 writer adds
+ * the tag after encoding.
+ */
+private suspend fun encodePcmToMp3WithLame(
+    pcmFile: File,
+    outputFile: File,
+    sampleRate: Int,
+    channelCount: Int,
+) {
+    val handle = LameMp3Encoder.init(sampleRate, channelCount, MP3_BIT_RATE / 1000)
+    try {
+        FileInputStream(pcmFile).use { pcmIn ->
+            FileOutputStream(outputFile).use { mp3Out ->
+                val samplesPerChunk = 8192
+                val pcmBytes = ByteArray(samplesPerChunk * channelCount * 2)
+                val pcmShorts = ShortArray(samplesPerChunk * channelCount)
+                val mp3Buf = ByteArray(7200 + (samplesPerChunk * 5 / 4))
+                var remaining = pcmFile.length()
+                while (remaining > 0) {
+                    coroutineContext.ensureActive()
+                    val toRead = min(pcmBytes.size.toLong(), remaining).toInt()
+                    val read = readFully(pcmIn, pcmBytes, toRead)
+                    if (read <= 0) break
+                    remaining -= read
+                    val samples = read / (channelCount * 2)
+                    for (i in 0 until samples * channelCount) {
+                        val low = pcmBytes[i * 2].toInt() and 0xFF
+                        val high = pcmBytes[i * 2 + 1].toInt()
+                        pcmShorts[i] = ((high shl 8) or low).toShort()
+                    }
+                    val written = LameMp3Encoder.encode(handle, pcmShorts, samples, mp3Buf)
+                    if (written > 0) mp3Out.write(mp3Buf, 0, written)
+                }
+                val flushed = LameMp3Encoder.flush(handle, mp3Buf)
+                if (flushed > 0) mp3Out.write(mp3Buf, 0, flushed)
+            }
+        }
+    } finally {
+        LameMp3Encoder.close(handle)
     }
 }
 

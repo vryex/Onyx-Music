@@ -35,6 +35,10 @@ plugins {
 android {
     namespace = "com.metrolist.music"
     compileSdk = 37
+    // Pinned: the bundled LAME encoder (src/main/cpp) is built with
+    // this NDK, whose default 16 KB page size keeps the .so files
+    // loadable on Android 15/16 devices with 16 KB pages.
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = applicationIdOverride ?: baseApplicationId
@@ -163,6 +167,15 @@ android {
         compose = true
         buildConfig = true
         resValues = true
+    }
+
+    // Native build for the bundled LAME MP3 encoder (src/main/cpp):
+    // libmp3lame.so plus the thin JNI bridge libsonet-lame.so.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     dependenciesInfo {

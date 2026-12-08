@@ -586,7 +586,7 @@ constructor(
                 )
             }
             val prepared = prepareAudioExport(mediaMetadata).getOrElse { return@withContext Result.failure(it) }
-            val materialized = materializeExportFile(prepared).getOrElse { error ->
+            val materialized = materializeExportFile(prepared, mediaMetadata).getOrElse { error ->
                 return@withContext Result.failure(error)
             }
             try {
@@ -621,6 +621,29 @@ constructor(
                     put(MediaStore.MediaColumns.MIME_TYPE, effectiveFormat.mimeType)
                     put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    // The file name alone does not tell the system
+                    // library (or a player reading MediaStore) the
+                    // artist or album, and a streamed file carries no
+                    // embedded tags either — see embedExportMetadata.
+                    put(MediaStore.Audio.Media.TITLE, mediaMetadata.title)
+                    if (useAudioCollection) {
+                        val artistText = mediaMetadata.artists
+                            .map { it.name.trim() }
+                            .filter { it.isNotBlank() }
+                            .joinToString(", ")
+                        if (artistText.isNotBlank()) {
+                            put(MediaStore.Audio.Media.ARTIST, artistText)
+                        }
+                        val albumTitle = mediaMetadata.album?.title?.trim().orEmpty()
+                        if (albumTitle.isNotBlank()) {
+                            put(MediaStore.Audio.Media.ALBUM, albumTitle)
+                        }
+                        // MediaStore wants milliseconds; the song
+                        // duration is in seconds, -1 when unknown.
+                        mediaMetadata.duration.takeIf { it > 0 }?.let { seconds ->
+                            put(MediaStore.Audio.Media.DURATION, seconds * 1000L)
+                        }
+                    }
                 }
                 val uri = insertExportFile(values, collection, useAudioCollection)
                     ?: return@withContext Result.failure(
@@ -659,6 +682,11 @@ constructor(
             Timber.w(error, "MediaStore.Audio rejected the export MIME type, retrying in Downloads")
         }
         val fallbackValues = ContentValues(values).apply {
+            // ARTIST, ALBUM and DURATION are Audio-collection columns;
+            // the Downloads (files) table rejects them on insert.
+            remove(MediaStore.Audio.Media.ARTIST)
+            remove(MediaStore.Audio.Media.ALBUM)
+            remove(MediaStore.Audio.Media.DURATION)
             put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Music/Sonet")
         }
         return runCatching {
@@ -679,7 +707,7 @@ constructor(
         val file: File,
         /** The format [file] is actually in: M4A/MP3 when the source was transcoded. */
         val format: AudioExportFormat,
-        /** True when MP3 was chosen but the phone has no MP3 encoder, so M4A was saved instead. */
+        /** True when MP3 was chosen but no MP3 encoder exists on the phone, so M4A was saved instead. */
         val mp3FallbackToM4a: Boolean = false,
     ) {
         fun cleanup() {
@@ -695,10 +723,17 @@ constructor(
      * is — so callers can name it and pick its MediaStore collection
      * before writing anything to the destination.
      *
+     * The file also gets its metadata embedded ([embedExportMetadata]):
+     * streams carry no tags, so without it the song would show up in
+     * other players with no title, artist or album. "Original" WebM
+     * cannot carry ID3 tags, so it relies on the MediaStore columns
+     * set by the caller instead.
+     *
      * A failed transcode never fails the export: the original file is
      * kept instead (a WebM in Downloads, as before), and the failure is
-     * only logged. MP3 chosen on a phone without an MP3 encoder falls
-     * back to M4A instead of failing, and the fallback is reported in
+     * only logged. MP3 chosen on a phone with no MP3 encoder at all
+     * (neither the bundled LAME encoder nor a vendor one) falls back
+     * to M4A instead of failing, and the fallback is reported in
      * [MaterializedExport.mp3FallbackToM4a] so the UI can tell the user.
      * Materializing itself failing (network, no space) is reported as a
      * failure, exactly like a failed copy used to be.
@@ -708,6 +743,7 @@ constructor(
      */
     private suspend fun materializeExportFile(
         prepared: PreparedAudioExport,
+        mediaMetadata: MediaMetadata,
     ): Result<MaterializedExport> {
         val songId = prepared.songId
         val tempDir = File(context.cacheDir, "audio-export").apply { mkdirs() }
@@ -746,11 +782,13 @@ constructor(
             }
             val targetFormat = resolveExportOutputFormat(prepared.format, exportFormatChoice)
             if (targetFormat == prepared.format) {
+                embedExportMetadata(sourceFile, prepared.format, mediaMetadata)
                 return Result.success(MaterializedExport(sourceFile, prepared.format))
             }
-            // MP3 needs a vendor encoder Android does not ship; without
-            // one, save M4A instead of failing the export.
-            val mp3Fallback = targetFormat == MP3_EXPORT_FORMAT && !isMp3EncoderAvailable()
+            // MP3 is bundled (LAME) so it is available on every phone;
+            // only when no MP3 encoder exists at all, save M4A instead
+            // of failing the export.
+            val mp3Fallback = targetFormat == MP3_EXPORT_FORMAT && !isMp3ExportAvailable()
             val effectiveFormat = if (mp3Fallback) M4A_EXPORT_FORMAT else targetFormat
             updateAudioExport(songId, AudioExportState(AudioExportStatus.EXPORTING))
             val outputFile =
@@ -777,6 +815,7 @@ constructor(
             }
             return if (transcoded) {
                 runCatching { sourceFile.delete() }
+                embedExportMetadata(outputFile, effectiveFormat, mediaMetadata)
                 Result.success(
                     MaterializedExport(outputFile, effectiveFormat, mp3Fallback),
                 )
@@ -804,13 +843,56 @@ constructor(
         }
     }
 
+    /**
+     * Writes the song's metadata into the materialized file, so the
+     * file itself — not just its name — says what it is. Streams carry
+     * no tags, so without this an exported file shows up in other
+     * players with no title, artist or album.
+     *
+     * MP3 gets an ID3v2.3 tag (title, artist, album); M4A gets the
+     * same values as iTunes metadata atoms. "Original" WebM/Ogg/FLAC
+     * cannot carry ID3 tags and are left untouched — the MediaStore
+     * columns set by the caller carry their metadata instead.
+     *
+     * Tagging never fails the export: a file that cannot be tagged is
+     * still a playable file, so a failure is only logged. Cover art is
+     * deliberately not embedded here — the thumbnail is a remote URL,
+     * and fetching it inside the export would add a network failure
+     * mode to a path that must never lose the song.
+     */
+    private fun embedExportMetadata(
+        file: File,
+        format: AudioExportFormat,
+        mediaMetadata: MediaMetadata,
+    ) {
+        val title = mediaMetadata.title.trim()
+        val artist = mediaMetadata.artists
+            .map { it.name.trim() }
+            .filter { it.isNotBlank() }
+            .joinToString(", ")
+        val album = mediaMetadata.album?.title?.trim()?.takeIf { it.isNotBlank() }
+        if (title.isBlank() && artist.isBlank()) return
+        val tagged = runCatching {
+            when (format.extension) {
+                "mp3" -> prependId3v23Tag(file, title, artist, album)
+                "m4a" -> insertMp4Metadata(file, title, artist, album)
+                else -> false
+            }
+        }.getOrDefault(false)
+        if (!tagged) {
+            Timber.tag(TAG).d(
+                "Could not embed metadata in ${file.name} (${format.extension}), keeping the file without tags",
+            )
+        }
+    }
+
     private suspend fun exportPreparedToUri(
         mediaMetadata: MediaMetadata,
         prepared: PreparedAudioExport,
         destinationUri: Uri,
     ): Result<Uri> =
         withContext(Dispatchers.IO) {
-            val materialized = materializeExportFile(prepared).getOrElse { error ->
+            val materialized = materializeExportFile(prepared, mediaMetadata).getOrElse { error ->
                 return@withContext Result.failure(error)
             }
             try {

@@ -47,7 +47,7 @@ import com.metrolist.music.playback.AudioExportException
 import com.metrolist.music.playback.AudioExportFormat
 import com.metrolist.music.playback.AudioExportFormatChoice
 import com.metrolist.music.playback.PreparedAudioExport
-import com.metrolist.music.playback.isMp3EncoderAvailable
+import com.metrolist.music.playback.isMp3ExportAvailable
 import com.metrolist.music.playback.resolveExportOutputFormat
 import com.metrolist.music.playback.suggestedAudioFileName
 import com.metrolist.music.ui.component.DefaultDialog
@@ -107,17 +107,18 @@ fun AudioExportDialog(
         .collectAsStateWithLifecycle(initialValue = emptyMap())
     val exportState = audioExports[mediaMetadata.id]
     // The user's saved format choice, remembered across exports. MP3
-    // needs a vendor encoder Android does not ship: on phones without
-    // one it is shown disabled and the export falls back to M4A.
+    // uses the LAME encoder bundled in the app, so it is available on
+    // every phone; it is only shown disabled when the native library
+    // fails to load, in which case the export falls back to M4A.
     var formatChoice by rememberEnumPreference(
         AudioExportFormatKey,
         AudioExportFormatChoice.M4A,
     )
     var mp3Available by remember { mutableStateOf(true) }
-    // MediaCodecList queries the media service: do it off the main
+    // Loading the native library touches disk: do it off the main
     // thread, once, instead of during composition.
     LaunchedEffect(Unit) {
-        mp3Available = withContext(Dispatchers.Default) { isMp3EncoderAvailable() }
+        mp3Available = withContext(Dispatchers.Default) { isMp3ExportAvailable() }
     }
     val effectiveChoice =
         if (formatChoice == AudioExportFormatChoice.MP3 && !mp3Available) {

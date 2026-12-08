@@ -235,4 +235,12 @@ class AudioFileExporterTest {
             uniqueFileName("Artist - Title.m4a", emptySet()),
         )
     }
+
+    @Test
+    fun `bundled LAME wins, vendor encoder is the fallback, none means no MP3`() {
+        assertEquals(Mp3Encoder.LAME, selectMp3Encoder(lameAvailable = true, vendorAvailable = true))
+        assertEquals(Mp3Encoder.LAME, selectMp3Encoder(lameAvailable = true, vendorAvailable = false))
+        assertEquals(Mp3Encoder.VENDOR, selectMp3Encoder(lameAvailable = false, vendorAvailable = true))
+        assertEquals(Mp3Encoder.NONE, selectMp3Encoder(lameAvailable = false, vendorAvailable = false))
+    }
 }
