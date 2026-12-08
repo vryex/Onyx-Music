@@ -184,6 +184,16 @@ if not globals().get('VIDEO_PROBE_ONLY', False):
     time.sleep(10)
     artist = snapshot('06-artist')
     assert any(n.get('resource-id', '') == 'onyx_artist' for n in artist.iter('node')), 'Artist screen did not open'
+    if os.environ.get('GITHUB_REF_NAME') == 'feat/sonet-black-glass':
+        tap_label(artist, 'home')
+        home = snapshot('07-home-catalog')
+        for attempt in range(2):
+            if any('YouTube could not be loaded' in n.get('text', '') for n in home.iter('node')):
+                tap_label(home, 'try again')
+                time.sleep(8)
+                home = snapshot('07-home-catalog')
+            else:
+                break
     log = adb('logcat', '-d').decode(errors='replace')
     (OUT / 'logcat.txt').write_text(log)
     assert adb('shell', 'pidof', PACKAGE).strip(), 'App terminated after navigation'
