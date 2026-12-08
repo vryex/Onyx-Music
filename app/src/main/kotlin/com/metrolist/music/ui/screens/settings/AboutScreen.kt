@@ -176,7 +176,7 @@ fun AboutScreen(navController: NavController) {
                     )
                 }
                 Text(
-                    "TehSupR1",
+                    "TheSupR1",
                     style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -189,7 +189,7 @@ fun AboutScreen(navController: NavController) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            links.openUri("https://github.com/TehSupR1")
+                            links.openUri("https://github.com/TheSupR1")
                         },
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -201,7 +201,7 @@ fun AboutScreen(navController: NavController) {
                     ) {
                         Icon(painterResource(R.drawable.github), contentDescription = null)
                         Spacer(Modifier.size(12.dp))
-                        Text("TehSupR1", style = MaterialTheme.typography.titleMedium)
+                        Text("TheSupR1", style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }
