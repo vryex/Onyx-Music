@@ -27,8 +27,9 @@ Java_com_metrolist_music_playback_LameMp3Encoder_nativeInit(
     lame_set_in_samplerate(gfp, sampleRate);
     lame_set_num_channels(gfp, channels);
     lame_set_brate(gfp, bitrateKbps);
-    /* Quality 2: high quality, well below the slowest settings. */
-    lame_set_quality(gfp, 2);
+    /* Quality 5: encodes about twice as fast as quality 2; at 192 kbps
+     * CBR the audible difference is minimal. */
+    lame_set_quality(gfp, 5);
     lame_set_VBR(gfp, vbr_off);
     /* Tags are written by the Kotlin ID3 writer, not by LAME. */
     lame_set_write_id3tag_automatic(gfp, 0);
