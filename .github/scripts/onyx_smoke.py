@@ -115,7 +115,13 @@ if not globals().get('VIDEO_PROBE_ONLY', False):
     tap_label(home, 'account')
     account = snapshot('01-account')
     assert any(n.get('text', '') == 'Log in' for n in account.iter('node')), 'Account sheet is missing its sign-in action'
-    tap_label(account, 'settings')
+    if os.environ.get('GITHUB_REF_NAME') == 'feat/sonet-black-glass':
+        adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+        time.sleep(1)
+        tap_label(snapshot('01-home-after-account'), 'more options')
+        tap_label(snapshot('01-home-menu'), 'settings')
+    else:
+        tap_label(account, 'settings')
     settings = snapshot('01-settings')
     tap_label(settings, 'appearance')
     appearance = snapshot('01-appearance')
