@@ -7,6 +7,9 @@
 
 package com.metrolist.music.playback
 
+import com.metrolist.music.eq.EqualizerService
+import com.metrolist.music.eq.audio.CustomEqualizerAudioProcessor
+import com.metrolist.music.eq.data.EQProfileRepository
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
@@ -415,6 +418,9 @@ class MusicService :
 
     private var isAudioEffectSessionOpened = false
     private var openedAudioEffectSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+    @Inject lateinit var sonetEqualizer: EqualizerService
+    @Inject lateinit var sonetEqProfiles: EQProfileRepository
+    private val equalizerProcessors = HashMap<Player, CustomEqualizerAudioProcessor>()
     private val playerNormalizationProcessors = HashMap<Player, VolumeNormalizationAudioProcessor>()
 
     private var loudnessSetupJob: Job? = null
@@ -908,12 +914,16 @@ class MusicService :
             setupAudioNormalization()
         }
 
+        sonetEqProfiles.activeProfile.collectLatest(scope) { profile ->
+            if (profile == null) sonetEqualizer.disable() else sonetEqualizer.applyProfile(profile)
+        }
         combine(
             dataStore.data.map { it[AudioOffload] ?: false },
             dataStore.data.map { it[CrossfadeEnabledKey] ?: false },
-        ) { offloadPref, crossfadeEnabled ->
-            // Crossfade requires the PCM audio path.
-            offloadPref && !crossfadeEnabled
+            sonetEqProfiles.activeProfile,
+        ) { offloadPref, crossfadeEnabled, eqProfile ->
+            // Crossfade and parametric EQ require the PCM audio path.
+            offloadPref && !crossfadeEnabled && eqProfile == null
         }.distinctUntilChanged()
             .collectLatest(scope) { useOffload ->
                 player.setOffloadEnabled(useOffload)
@@ -1261,6 +1271,7 @@ class MusicService :
 
     private fun createExoPlayer(prefs: Preferences? = null): ExoPlayer {
         val normalizationProcessor = VolumeNormalizationAudioProcessor()
+        val equalizerProcessor = CustomEqualizerAudioProcessor().also(sonetEqualizer::addAudioProcessor)
 
         val silenceProcessor = SilenceDetectorAudioProcessor { handleLongSilenceDetected() }
 
@@ -1286,7 +1297,7 @@ class MusicService :
                 .setMediaSourceFactory(
                     createMediaSourceFactory(normalizationProcessor) { createdPlayer },
                 )
-                .setRenderersFactory(createRenderersFactory(normalizationProcessor, silenceProcessor, useAudioTrackPlaybackParams))
+                .setRenderersFactory(createRenderersFactory(normalizationProcessor, silenceProcessor, useAudioTrackPlaybackParams, equalizerProcessor))
                 .setLoadControl(
                     // Start playback once ~750ms is buffered (media3's default is 1000ms) so first
                     // audio is audible a touch sooner. min/max/after-rebuffer match the media3 1.x
@@ -1312,19 +1323,20 @@ class MusicService :
         createdPlayer = player
 
         playerNormalizationProcessors[player] = normalizationProcessor
+        equalizerProcessors[player] = equalizerProcessor
         playerSilenceProcessors[player] = silenceProcessor
 
         if (prefs != null) {
             val offload = prefs[AudioOffload] ?: false
             val crossfade = prefs[CrossfadeEnabledKey] ?: false
-            player.setOffloadEnabled(offload && !crossfade)
+            player.setOffloadEnabled(offload && !crossfade && sonetEqProfiles.activeProfile.value == null)
             player.skipSilenceEnabled = prefs[SkipSilenceKey] ?: false
         } else {
             player.apply {
                 runBlocking {
                     val offload = dataStore.get(AudioOffload, false)
                     val crossfade = dataStore.get(CrossfadeEnabledKey, false)
-                    setOffloadEnabled(offload && !crossfade)
+                    setOffloadEnabled(offload && !crossfade && sonetEqProfiles.activeProfile.value == null)
                     skipSilenceEnabled = dataStore.get(SkipSilenceKey, false)
                 }
             }
@@ -3956,6 +3968,7 @@ class MusicService :
         normalizationProcessor: VolumeNormalizationAudioProcessor,
         silenceProcessor: SilenceDetectorAudioProcessor,
         useAudioTrackPlaybackParams: Boolean,
+        equalizerProcessor: CustomEqualizerAudioProcessor,
     ) = object : DefaultRenderersFactory(this) {
         override fun buildAudioRenderers(
             context: Context,
@@ -4013,6 +4026,7 @@ class MusicService :
                 DefaultAudioSink.DefaultAudioProcessorChain(
                     arrayOf(
                         normalizationProcessor,
+                        equalizerProcessor,
                         silenceProcessor,
                     ),
                     SilenceSkippingAudioProcessor(2_000_000, 20_000, 256),
@@ -4994,6 +5008,7 @@ class MusicService :
     }
 
     private fun releaseExoPlayer(player: ExoPlayer) {
+        equalizerProcessors.remove(player)?.let(sonetEqualizer::removeAudioProcessor)
         playerNormalizationProcessors.remove(player)
         playerSilenceProcessors.remove(player)
         player.release()

@@ -325,7 +325,7 @@ fun AudioExportDialog(
                     AsyncImage(
                         mediaMetadata.thumbnailUrl?.resize(144, 144), null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp))
+                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp))
                             .background(colors.surfaceContainerHigh),
                     )
                     Column(Modifier.weight(1f)) {

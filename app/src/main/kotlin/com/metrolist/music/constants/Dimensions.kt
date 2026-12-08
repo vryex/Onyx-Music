@@ -19,13 +19,13 @@ const val CONTENT_TYPE_PLAYLIST = 5
 
 val NavigationBarHeight = 60.dp
 val SlimNavBarHeight = 60.dp
-val MiniPlayerHeight = 64.dp
+val MiniPlayerHeight = 58.dp
 val MinMiniPlayerHeight = 16.dp
 val MiniPlayerBottomSpacing = 2.dp
 val QueuePeekHeight = 64.dp
 val AppBarHeight = 64.dp
 
-val ListItemHeight = 64.dp
+val ListItemHeight = 58.dp
 val SuggestionItemHeight = 56.dp
 val SearchFilterHeight = 48.dp
 val ListThumbnailSize = 48.dp

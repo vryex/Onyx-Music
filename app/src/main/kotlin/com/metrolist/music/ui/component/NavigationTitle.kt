@@ -57,7 +57,7 @@ fun NavigationTitle(
             .clickable(enabled = onClick != null) {
                 onClick?.invoke()
             }
-            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .padding(horizontal = 20.dp, vertical = 8.dp)
     ) {
         thumbnail?.invoke()
 
@@ -75,7 +75,7 @@ fun NavigationTitle(
 
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleMedium,
                 letterSpacing = (-0.3).sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -107,7 +107,7 @@ fun NavigationTitle(
 
         if (onClick != null) {
             Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.arrow_forward), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
+                Icon(painterResource(R.drawable.navigate_next), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
             }
         }
     }

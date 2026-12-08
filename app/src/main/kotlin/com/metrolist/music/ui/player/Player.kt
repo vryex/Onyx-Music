@@ -1138,66 +1138,64 @@ fun BottomSheetPlayer(
                 enter = fadeIn(tween(320)) + expandVertically(tween(320)),
                 exit = fadeOut(tween(240)) + shrinkVertically(tween(320)),
             ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-                        .semantics { testTagsAsResourceId = true }.testTag("sonet_player_transport")
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp)
+                        .semantics { testTagsAsResourceId = true }.testTag("sonet_player_transport"),
                 ) {
-                    if (LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE)
-                    PlayerIconButton(R.drawable.shuffle, stringResource(R.string.shuffle),
-                        onClick = { playerConnection.player.shuffleModeEnabled = !shuffleEnabled },
-                        enabled = !isListenTogetherGuest,
-                        modifier = Modifier.alpha(if (shuffleEnabled) 1f else .45f).semantics { selected = shuffleEnabled },
-                        contentColor = playerContentColor)
-                    PlayerIconButton(R.drawable.skip_previous, stringResource(R.string.onyx_previous_track), playerConnection::seekToPrevious,
-                        enabled = canSkipPrevious && !isListenTogetherGuest, contentColor = playerContentColor)
-                    PlayerIconButton(
-                        if (isListenTogetherGuest) {
-                            if (isMuted) R.drawable.volume_off else R.drawable.volume_up
-                        } else if (playbackState == STATE_ENDED) R.drawable.replay
-                        else if (effectiveIsPlaying) R.drawable.pause else R.drawable.play,
-                        if (isListenTogetherGuest) {
-                            if (isMuted) stringResource(R.string.unmute) else stringResource(R.string.mute)
-                        } else if (effectiveIsPlaying) stringResource(R.string.player_pause) else stringResource(R.string.play),
-                        onClick = {
-                            if (isListenTogetherGuest) playerConnection.toggleMute()
-                            else if (isCasting) {
-                                if (castIsPlaying) castHandler?.pause() else castHandler?.play()
-                            } else if (playbackState == STATE_ENDED) {
-                                playerConnection.seekTo(0L)
-                                playerConnection.player.playWhenReady = true
-                            } else playerConnection.togglePlayPause()
-                        },
-                        modifier = Modifier.size(64.dp).focusRequester(focusRequester),
-                        iconSize = 34.dp,
-                        contentColor = playerContentColor,
-                    )
-                    PlayerIconButton(R.drawable.skip_next, stringResource(R.string.onyx_next_track), playerConnection::seekToNext,
-                        enabled = canSkipNext && !isListenTogetherGuest, contentColor = playerContentColor)
-                    if (LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE)
-                    PlayerIconButton(if (repeatMode == Player.REPEAT_MODE_ONE) R.drawable.repeat_one else R.drawable.repeat,
-                        stringResource(when (repeatMode) {
-                            Player.REPEAT_MODE_ONE -> R.string.repeat_mode_one
-                            Player.REPEAT_MODE_ALL -> R.string.repeat_mode_all
-                            else -> R.string.repeat_mode_off
-                        }), onClick = { playerConnection.player.toggleRepeatMode() }, enabled = !isListenTogetherGuest,
-                        modifier = Modifier.alpha(if (repeatMode == Player.REPEAT_MODE_OFF) .45f else 1f)
-                            .semantics { selected = repeatMode != Player.REPEAT_MODE_OFF },
-                        contentColor = playerContentColor)
-                }
-            }
-            if (!isFullScreen && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    PlayerIconButton(R.drawable.shuffle, stringResource(R.string.shuffle),
-                        onClick = { playerConnection.player.shuffleModeEnabled = !shuffleEnabled }, enabled = !isListenTogetherGuest,
-                        modifier = Modifier.alpha(if (shuffleEnabled) 1f else .45f))
-                    if (canShowVideo) PlayerIconButton(R.drawable.slow_motion_video, stringResource(R.string.onyx_video),
-                        onClick = { showVideo = !showVideo }, modifier = Modifier.semantics { selected = showVideo })
-                    PlayerIconButton(if (repeatMode == Player.REPEAT_MODE_ONE) R.drawable.repeat_one else R.drawable.repeat,
-                        stringResource(R.string.repeat_mode_all), onClick = { playerConnection.player.toggleRepeatMode() },
-                        enabled = !isListenTogetherGuest, modifier = Modifier.alpha(if (repeatMode == Player.REPEAT_MODE_OFF) .45f else 1f))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (!showInlineLyrics) PlayerIconButton(R.drawable.skip_previous, stringResource(R.string.onyx_previous_track), playerConnection::seekToPrevious,
+                            enabled = canSkipPrevious && !isListenTogetherGuest, contentColor = playerContentColor)
+                        PlayerIconButton(
+                            if (isListenTogetherGuest) {
+                                if (isMuted) R.drawable.volume_off else R.drawable.volume_up
+                            } else if (playbackState == STATE_ENDED) R.drawable.replay
+                            else if (effectiveIsPlaying) R.drawable.pause else R.drawable.play,
+                            if (isListenTogetherGuest) {
+                                if (isMuted) stringResource(R.string.unmute) else stringResource(R.string.mute)
+                            } else if (effectiveIsPlaying) stringResource(R.string.player_pause) else stringResource(R.string.play),
+                            onClick = {
+                                if (isListenTogetherGuest) playerConnection.toggleMute()
+                                else if (isCasting) {
+                                    if (castIsPlaying) castHandler?.pause() else castHandler?.play()
+                                } else if (playbackState == STATE_ENDED) {
+                                    playerConnection.seekTo(0L)
+                                    playerConnection.player.playWhenReady = true
+                                } else playerConnection.togglePlayPause()
+                            },
+                            modifier = Modifier.size(64.dp).focusRequester(focusRequester),
+                            iconSize = 34.dp,
+                            contentColor = playerContentColor,
+                        )
+                        if (!showInlineLyrics) PlayerIconButton(R.drawable.skip_next, stringResource(R.string.onyx_next_track), playerConnection::seekToNext,
+                            enabled = canSkipNext && !isListenTogetherGuest, contentColor = playerContentColor)
+                    }
+                    if (!showInlineLyrics) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            PlayerIconButton(R.drawable.shuffle, stringResource(R.string.shuffle),
+                                onClick = { playerConnection.player.shuffleModeEnabled = !shuffleEnabled },
+                                enabled = !isListenTogetherGuest,
+                                modifier = Modifier.alpha(if (shuffleEnabled) 1f else .45f).semantics { selected = shuffleEnabled },
+                                contentColor = playerContentColor)
+                            if (canShowVideo && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                                PlayerIconButton(R.drawable.slow_motion_video, stringResource(R.string.onyx_video),
+                                    onClick = { showVideo = !showVideo }, modifier = Modifier.semantics { selected = showVideo },
+                                    contentColor = playerContentColor)
+                            }
+                            PlayerIconButton(if (repeatMode == Player.REPEAT_MODE_ONE) R.drawable.repeat_one else R.drawable.repeat,
+                                stringResource(when (repeatMode) {
+                                    Player.REPEAT_MODE_ONE -> R.string.repeat_mode_one
+                                    Player.REPEAT_MODE_ALL -> R.string.repeat_mode_all
+                                    else -> R.string.repeat_mode_off
+                                }),
+                                onClick = { playerConnection.player.toggleRepeatMode() },
+                                enabled = !isListenTogetherGuest,
+                                modifier = Modifier.alpha(if (repeatMode == Player.REPEAT_MODE_OFF) .45f else 1f)
+                                    .semantics { selected = repeatMode != Player.REPEAT_MODE_OFF },
+                                contentColor = playerContentColor)
+                        }
+                    }
                 }
             }
         }
@@ -1303,14 +1301,18 @@ fun BottomSheetPlayer(
                 ) {
                     OnyxPlayerHeader(
                         onCollapse = { state.collapseSoft() },
-                        onEqualizer = { com.metrolist.music.utils.openSystemEqualizer(context, playerConnection.player.audioSessionId) },
+                        onEqualizer = {
+                            state.collapseSoft()
+                            navController.navigate("equalizer") { launchSingleTop = true }
+                        },
                         onVideo = if (canShowVideo) ({ showVideo = !showVideo }) else null,
                         videoSelected = videoModeActive,
                         showCast = true,
-                        playbackSource = displayedSource,
+                        playbackSource = displayedSource.takeIf { showInlineLyrics.not() },
                         contentColor = playerContentColor,
                         modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top)),
                     )
+                    if (showInlineLyrics) mediaMetadata?.let { metadataContent(it) }
                     Box(
                         contentAlignment = Alignment.Center,
                         // matchParentSize children don't contribute to Box measurement.
@@ -1370,7 +1372,7 @@ fun BottomSheetPlayer(
                     }
 
                     mediaMetadata?.let {
-                        metadataContent(it)
+                        if (!showInlineLyrics) metadataContent(it)
                         controlsContent(it)
                     }
 

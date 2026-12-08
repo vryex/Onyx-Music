@@ -5,6 +5,12 @@
 
 package com.metrolist.music.ui.screens.library
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import com.metrolist.music.utils.recentlyHeardSongs
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 
@@ -457,13 +463,15 @@ fun LibraryMixScreen(
 
     val database = LocalDatabase.current
     val likedCount by remember(database) { database.likedSongsCount() }.collectAsStateWithLifecycle(initialValue = null)
+    val context = LocalContext.current
+    val recentlyHeard by remember(context, database) { context.recentlyHeardSongs(database) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
     val collectionOverview = @Composable {
         val colors = MaterialTheme.colorScheme
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(stringResource(R.string.filter_library), style = MaterialTheme.typography.headlineLarge)
             Column(Modifier.fillMaxWidth()) {
                 listOf(
                     Triple(LibraryFilter.SONGS, R.string.filter_songs, R.drawable.music_note),
@@ -477,16 +485,40 @@ fun LibraryMixScreen(
                         onClick = { onBrowseCategory(category) },
                     )
                 }
+                if (showDownloadedPlaylist) LibraryCollectionFeature(
+                    title = downloadPlaylist.playlist.name,
+                    icon = R.drawable.offline,
+                    onClick = { navController.navigate("auto_playlist/downloaded") },
+                )
+            }
+            if (recentlyHeard.isNotEmpty()) {
+                Text(stringResource(R.string.sonet_recent), style = MaterialTheme.typography.titleMedium)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val selection = recentlyHeard.take(3)
+                    selection.forEachIndexed { index, track ->
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable {
+                            playerConnection.playQueue(
+                                ListQueue(items = selection.map { it.toMediaItem() }, startIndex = index),
+                            )
+                        }) {
+                            AsyncImage(track.thumbnailUrl, null, Modifier.fillMaxWidth().aspectRatio(1f)
+                                .clip(RoundedCornerShape(8.dp)).background(colors.surfaceContainer),
+                                contentScale = ContentScale.Crop)
+                            Text(track.title, Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.orderedArtists.joinToString { it.name }, style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    repeat(3 - selection.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            Column(Modifier.fillMaxWidth()) {
                 if (showLikedPlaylist) LibraryCollectionFeature(
                     title = likedPlaylist.playlist.name,
                     icon = R.drawable.favorite_border,
                     subtitle = likedCount?.let { pluralStringResource(R.plurals.n_song, it, it) },
                     onClick = { navController.navigate("auto_playlist/liked") },
-                )
-                if (showDownloadedPlaylist) LibraryCollectionFeature(
-                    title = downloadPlaylist.playlist.name,
-                    icon = R.drawable.offline,
-                    onClick = { navController.navigate("auto_playlist/downloaded") },
                 )
                 LibraryCollectionFeature(
                     title = stringResource(R.string.history),

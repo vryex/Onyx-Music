@@ -43,7 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.metrolist.music.ui.component.SonetTopBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.ui.graphics.Color
 import com.metrolist.music.ui.theme.OnyxBrand
@@ -372,7 +372,7 @@ fun LoginScreen(
             CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
 
-        TopAppBar(
+        SonetTopBar(
             title = {
                 OnyxBrand(subtitle = stringResource(if (isSwitchingChannel) R.string.switch_youtube_channel else R.string.login))
             },

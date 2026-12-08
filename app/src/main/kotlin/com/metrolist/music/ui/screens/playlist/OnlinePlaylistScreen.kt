@@ -41,7 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
+import com.metrolist.music.ui.component.SonetTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -358,7 +358,7 @@ fun OnlinePlaylistScreen(
             }
         }
 
-        TopAppBar(
+        SonetTopBar(
             title = {
                 if (inSelectMode) {
                     Text(
@@ -509,7 +509,7 @@ private fun OnlinePlaylistHeader(
             modifier =
                 Modifier
                     .size(204.dp),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(12.dp),
         ) {
             AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current).data(playlist.thumbnail?.resize(1080, 1080)).build(),
@@ -523,7 +523,7 @@ private fun OnlinePlaylistHeader(
 
         Text(
             text = playlist.title,
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
             maxLines = 2,

@@ -49,7 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
+import com.metrolist.music.ui.component.SonetTopBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -726,7 +726,7 @@ fun AutoPlaylistScreen(
             }
         }
 
-        TopAppBar(
+        SonetTopBar(
             title = {
                 when {
                     inSelectMode -> {
@@ -868,15 +868,16 @@ private fun AutoPlaylistHeader(
 
     Column(
         modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Surface(
-                modifier = Modifier.size(112.dp),
-                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.size(168.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
@@ -889,20 +890,16 @@ private fun AutoPlaylistHeader(
                     )
                 } else {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(painterResource(R.drawable.favorite_border), null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
+                        Icon(painterResource(if (name == stringResource(R.string.offline)) R.drawable.offline else R.drawable.favorite_border),
+                            null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = stringResource(R.string.filter_library),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+            Column(horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = name,
-                    fontSize = 32.sp,
-                    lineHeight = 36.sp,
+                    style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Medium,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
@@ -927,7 +924,7 @@ private fun AutoPlaylistHeader(
                 Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Secondary playback action
@@ -942,7 +939,7 @@ private fun AutoPlaylistHeader(
                     )
                 },
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = Color.Transparent,
                 modifier = Modifier.size(48.dp),
             ) {
                 Box(
@@ -970,7 +967,7 @@ private fun AutoPlaylistHeader(
                 },
                 color = MaterialTheme.colorScheme.primary,
                 shape = CircleShape,
-                modifier = Modifier.size(72.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -1026,7 +1023,7 @@ private fun AutoPlaylistHeader(
                     }
                 },
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = Color.Transparent,
                 modifier = Modifier.size(48.dp),
             ) {
                 Box(

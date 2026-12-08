@@ -5,6 +5,10 @@
 
 package com.metrolist.music.ui.screens.settings
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -114,37 +118,52 @@ internal fun SonetStudio() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.sonet_studio), style = MaterialTheme.typography.headlineLarge)
+        Text(stringResource(R.string.sonet_studio), style = MaterialTheme.typography.headlineMedium)
+        Text(stringResource(R.string.sonet_customize_experience), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         StudioPreview(
             layout, background, dynamic, elastic, previewLyrics,
             previewGlass?.roundToInt(), previewBlur ?: lyricsBlur, previewSize ?: lyricsSize,
         ) { previewLyrics = !previewLyrics }
 
-        StudioSlider(R.string.sonet_studio_glass, intensity.toFloat(), 0f..3f, 2, { setIntensity(it.roundToInt()) }) {
-            previewGlass = it
-        }
-        StudioSwitch(R.string.sonet_studio_refraction, refraction, setRefraction, enabled = intensity > 0)
-        StudioSwitch(R.string.sonet_studio_elastic, elastic, setElastic)
-        StudioSwitch(R.string.sonet_studio_dynamic_colors, dynamic, setDynamic)
-        StudioSwitch(
-            R.string.sonet_studio_dynamic_background,
-            background == PlayerBackgroundStyle.GRADIENT || background == PlayerBackgroundStyle.BLUR,
-            { setBackground(if (it) PlayerBackgroundStyle.GRADIENT else PlayerBackgroundStyle.PURE_BLACK) },
-        )
-        StudioSwitch(R.string.sonet_studio_amoled, amoled, {
-            coroutineScope.launch {
-                context.safeDataStoreEdit { prefs ->
-                    prefs[PureBlackKey] = it
-                    if (it) prefs[DarkModeKey] = DarkMode.ON.name
+        StudioRow(title = stringResource(R.string.sonet_appearance)) {
+            Switch(amoled, {
+                coroutineScope.launch {
+                    context.safeDataStoreEdit { prefs ->
+                        prefs[PureBlackKey] = it
+                        if (it) prefs[DarkModeKey] = DarkMode.ON.name
+                    }
                 }
-            }
-        })
+            })
+        }
+        var expandGlass by remember { mutableStateOf(false) }
+        StudioRow(
+            title = stringResource(R.string.sonet_studio_glass),
+            modifier = Modifier.clickable { expandGlass = !expandGlass },
+        ) {
+            Text("${intensity.coerceIn(0, 3)} / 3", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(painterResource(if (expandGlass) R.drawable.expand_more else R.drawable.navigate_next), null,
+                modifier = Modifier.size(18.dp))
+        }
         StudioRow(
             title = stringResource(R.string.sonet_studio_layout),
             modifier = Modifier.clickable { layoutPicker = true },
         ) {
             Text(stringResource(layout.label), color = MaterialTheme.colorScheme.onSurfaceVariant)
             Icon(painterResource(R.drawable.navigate_next), null, modifier = Modifier.size(18.dp))
+        }
+        StudioSwitch(R.string.sonet_studio_elastic, elastic, setElastic)
+        StudioSwitch(R.string.sonet_studio_dynamic_colors, dynamic, setDynamic)
+        if (expandGlass) {
+            StudioSlider(R.string.sonet_studio_glass, intensity.toFloat(), 0f..3f, 2, { setIntensity(it.roundToInt()) }) {
+                previewGlass = it
+            }
+            StudioSwitch(R.string.sonet_studio_refraction, refraction, setRefraction, enabled = intensity > 0)
+            StudioSwitch(
+                R.string.sonet_studio_dynamic_background,
+                background == PlayerBackgroundStyle.GRADIENT || background == PlayerBackgroundStyle.BLUR,
+                { setBackground(if (it) PlayerBackgroundStyle.GRADIENT else PlayerBackgroundStyle.PURE_BLACK) },
+            )
         }
         Text(stringResource(R.string.lyrics), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
         StudioSlider(R.string.sonet_studio_lyrics_blur, lyricsBlur, 0f..3f, 5, setLyricsBlur) {
@@ -213,17 +232,30 @@ private fun StudioPreview(
     )
     val glass = rememberSonetGlass(intensityOverride)
     val shape = RoundedCornerShape(12.dp)
-    Box(Modifier.fillMaxWidth().height(188.dp).clip(shape).clickable(onClick = onToggle)) {
+    Box(Modifier.fillMaxWidth().height(156.dp).clip(shape).clickable(onClick = onToggle)) {
         Box(
             Modifier.fillMaxSize().sonetGlassSource(glass)
-                .background(Brush.verticalGradient(listOf(wash, canvas))),
+                .background(Brush.verticalGradient(listOf(wash, canvas)))
+                .then(if (song?.thumbnailUrl == null) Modifier.drawWithCache {
+                    val arc = Path().apply {
+                        moveTo(0f, size.height * .93f)
+                        cubicTo(size.width * .27f, size.height * .34f, size.width * .64f, size.height * .39f, size.width, 0f)
+                    }
+                    val glow = Brush.linearGradient(listOf(Color.Transparent, accent.copy(alpha = .68f), Color.Transparent),
+                        start = Offset(0f, size.height), end = Offset(size.width, 0f))
+                    onDrawBehind {
+                        drawRect(Brush.radialGradient(listOf(accent.copy(alpha = .66f), canvas),
+                            center = Offset(size.width * .72f, 0f), radius = size.width * .83f))
+                        drawPath(arc, glow, style = Stroke(width = 34.dp.toPx()))
+                        drawPath(arc, glow, style = Stroke(width = 1.dp.toPx()))
+                    }
+                } else Modifier),
         ) {
-            val previewArt = Modifier.align(Alignment.CenterStart).padding(start = 12.dp).fillMaxWidth(0.48f)
-            Box(previewArt, contentAlignment = Alignment.Center) {
-                Box(Modifier.fillMaxWidth(coverSize).aspectRatio(1f).clip(RoundedCornerShape(8.dp))
-                    .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.25f), canvas, accent)))) {
-                    AsyncImage(song?.thumbnailUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                }
+            if (song?.thumbnailUrl != null) {
+                AsyncImage(song.thumbnailUrl, null,
+                    Modifier.align(Alignment.Center).fillMaxWidth(if (lyrics) .44f else coverSize.coerceIn(.48f, 1f))
+                        .height(156.dp).clip(shape),
+                    contentScale = ContentScale.Crop)
             }
             if (lyrics) {
                 val font = MaterialTheme.typography.titleLarge.fontSize * (textSize.coerceIn(18f, 46f) / 28f)
@@ -232,14 +264,6 @@ private fun StudioPreview(
                     Text(stringResource(R.string.sonet_studio_preview_inactive), color = Color.White.copy(alpha = 0.48f),
                         modifier = Modifier.blur(blur.coerceIn(0f, 3f).dp), fontSize = font)
                 }
-            } else {
-                Text(
-                    song?.title ?: stringResource(R.string.sonet_studio_preview),
-                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.48f).padding(end = 12.dp),
-                    color = theme.onSurface,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                )
             }
         }
         CompositionLocalProvider(LocalSonetGlass provides glass) {
@@ -269,7 +293,7 @@ private fun StudioSwitch(@StringRes label: Int, value: Boolean, onChange: (Boole
 @Composable
 private fun StudioRow(title: String, modifier: Modifier = Modifier, control: @Composable () -> Unit) {
     Column {
-        Row(modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             control()
         }

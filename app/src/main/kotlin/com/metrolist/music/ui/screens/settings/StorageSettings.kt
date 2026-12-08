@@ -26,7 +26,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import com.metrolist.music.ui.component.SonetTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -476,7 +476,7 @@ fun StorageSettings(
         )
     }
 
-    TopAppBar(
+    SonetTopBar(
         title = { Text(stringResource(R.string.storage)) },
         navigationIcon = {
             IconButton(

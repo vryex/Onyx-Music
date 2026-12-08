@@ -429,20 +429,10 @@ fun GridItem(
     artistCardTint: Brush? = null,
 ) {
     val gridHeight = currentGridThumbnailHeight()
-    val cardShape = RoundedCornerShape(OnyxRadius)
     Column(
         modifier = modifier
             .padding(8.dp)
             .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier.width(gridHeight * thumbnailRatio))
-            .then(
-                if (artistCardTint != null) {
-                    // Home artist cards reuse the artist-profile palette, not costly blur.
-                    Modifier.clip(cardShape).background(artistCardTint)
-                } else {
-                    Modifier.onyxGlass(cardShape, showBorder = false)
-                },
-            )
-            .padding(12.dp)
     ) {
         BoxWithConstraints(
             contentAlignment = Alignment.Center,
@@ -453,11 +443,12 @@ fun GridItem(
             }
                 .aspectRatio(thumbnailRatio)
                 .clip(RoundedCornerShape(ThumbnailCornerRadius))
+                .then(if (artistCardTint == null) Modifier else Modifier.background(artistCardTint))
         ) {
             thumbnailContent()
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         title()
 
@@ -485,7 +476,7 @@ fun GridItem(
     title = {
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Medium,
             maxLines = titleMaxLines,
             overflow = TextOverflow.Ellipsis,
@@ -496,7 +487,7 @@ fun GridItem(
     subtitle = {
         Text(
             text = subtitle,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.secondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1271,7 +1262,7 @@ fun YouTubeGridItem(
             } else {
                 item.title
             },
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Medium,
             maxLines = if (item is ArtistItem && tintArtistsInHome) 2 else 1,
             overflow = TextOverflow.Ellipsis,
@@ -1293,7 +1284,7 @@ fun YouTubeGridItem(
         if (subtitle != null) {
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.secondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

@@ -4,6 +4,7 @@
  */
 package com.metrolist.music.ui.component
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -139,10 +140,19 @@ private fun ObservatoryStars(modifier: Modifier = Modifier) {
 
 @Composable
 fun SonetCollectionPlayButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Button(onClick, modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(10.dp)) {
-        Icon(painterResource(R.drawable.play), null, Modifier.size(20.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(stringResource(R.string.play), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Box(modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(48.dp).clickable(role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.size(42.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(R.drawable.play), stringResource(R.string.play),
+                    Modifier.size(23.dp), tint = MaterialTheme.colorScheme.surface)
+            }
+        }
     }
 }
 
@@ -154,13 +164,13 @@ fun OnyxHomeHero(
     onPlay: () -> Unit,
     onExplore: () -> Unit,
     modifier: Modifier = Modifier,
+    height: Dp = 164.dp,
 ) {
     var fallbackArt by remember(artwork) { mutableStateOf(false) }
     val artTone by rememberArtworkColor(artwork?.resize(224, 224))
-    val (accent, onAccent) = rememberOnyxAccent(artwork)
-    Box(
-        modifier = modifier.height(184.dp)
-            .clip(RoundedCornerShape(14.dp))
+        Box(
+        modifier = modifier.height(height)
+            .clip(RoundedCornerShape(12.dp))
             .background(artTone)
             .clickable(role = Role.Button, onClick = onExplore),
     ) {
@@ -202,13 +212,13 @@ fun OnyxHomeHero(
             }
             Box(
                 Modifier.size(48.dp).clip(CircleShape)
-                    .background(accent)
+                    .background(Color.White.copy(alpha = 0.22f))
                     .clickable(role = Role.Button, onClick = onPlay),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painterResource(R.drawable.play), contentDescription = stringResource(R.string.play),
-                    tint = onAccent, modifier = Modifier.size(22.dp),
+                    tint = Color.White, modifier = Modifier.size(20.dp),
                 )
             }
         }

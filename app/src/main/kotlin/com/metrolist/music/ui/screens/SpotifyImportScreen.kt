@@ -39,7 +39,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import com.metrolist.music.ui.component.SonetTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -88,7 +88,7 @@ fun SpotifyImportScreen(navController: NavController, viewModel: SpotifyImportVi
     val colors = MaterialTheme.colorScheme
     Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0),
         modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("sonet_spotify_import"), topBar = {
-            TopAppBar(title = { Text(stringResource(R.string.spotify_import_title)) }, navigationIcon = {
+            SonetTopBar(title = { Text(stringResource(R.string.spotify_import_title)) }, navigationIcon = {
                 IconButton(onClick = { navController.navigateUp() }) {
                     Icon(painterResource(R.drawable.arrow_back), stringResource(R.string.spotify_import_back))
                 }
@@ -102,12 +102,6 @@ fun SpotifyImportScreen(navController: NavController, viewModel: SpotifyImportVi
                     modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Box(
-                        Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(colors.primaryContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(painterResource(R.drawable.library_music), null, Modifier.size(28.dp), tint = colors.primary)
-                    }
                     Text(
                         stringResource(if (state.validSongs > 0) R.string.spotify_import_title else R.string.spotify_import_description),
                         style = if (state.validSongs > 0) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
@@ -130,8 +124,7 @@ fun SpotifyImportScreen(navController: NavController, viewModel: SpotifyImportVi
             if (state.validSongs > 0) {
                 item {
                     Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                            .background(colors.surfaceContainer).padding(16.dp),
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(state.playlistName, style = MaterialTheme.typography.headlineSmall)

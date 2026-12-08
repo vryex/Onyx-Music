@@ -169,7 +169,7 @@ fun AppNavigationBar(
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .sonetGlass(CircleShape, colors.surfaceContainer)
+            .then(if (slimNav) Modifier.background(colors.background) else Modifier.sonetGlass(CircleShape, colors.surfaceContainer))
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

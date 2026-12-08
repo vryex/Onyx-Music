@@ -18,17 +18,17 @@ The approved ten-screen image is the visual reference. The composition centers o
 
 - **Home** — Sonet and the profile entry, then a short artwork-led feature and shelves of recent listening and recommendations. Preserve the existing sources, shortcuts and loading states.
 - **Library** — Direct access to collection categories, then recent covers and saved content. Favorites, history, downloads and songs use compact rows, meaningful artwork and existing playback actions.
-- **Search** — One prominent field, artwork-led discovery and dense results. Use the actual catalog for every tile or shortcut.
+- **Search** — One prominent field, four discovery entries and dense results. Genres and moods, charts, new releases and the library open their existing catalog destinations.
 - **Album, artist and playlist** — Focus attention on artwork and one main play action. Preserve artist details, track actions, and local playlist management. Use a contained square cover on albums/playlists and an artwork fade on artist headers.
 - **Profile** — Customizable identity over its own artwork with listening history and editing affordances. Keep the established credits for Vryex and TheSupR1 and upstream attribution.
-- **Settings, Studio and equalizer** — Plain grouped controls on the canvas, with a live artwork preview in Studio. Settings persist in DataStore and use the current player and lyrics paths.
+- **Settings, Studio and equalizer** — Plain grouped controls on the canvas, with a live artwork preview in Studio. The equalizer uses a seven-band editor backed by the playback processor, with imported profiles and system EQ available. Settings persist in DataStore and use the current player and lyrics paths.
 - **Export and import** — Keep existing actions, progress, cancellation, errors and formats. Saving an audio file and downloading for offline playback remain separate actions.
 
 ## Bottom chrome and playback
 
-Use a compact floating bar with Home, Library and Search icons, accessible names and existing long-press actions. Its container respects horizontal and gesture insets. Put the miniplayer above it with a 44 dp cover and track information on the left, white transport on the right, and an isolated progress draw pass. The expanded player replaces the miniplayer.
+Use a compact floating bar with Home, Library and Search icons, accessible names and existing long-press actions. Its container respects horizontal and gesture insets. The compact three-tab layout uses outlined icons directly on the canvas. Put the glass miniplayer above it with a 40 dp cover and track information on the left, white transport on the right, and an isolated progress draw pass. The expanded player replaces the miniplayer.
 
-At 411 dp, Classic keeps a square cover up to 347 dp across. Immersive widens the artwork and extends the pigment fade. Essential reduces the artwork size and uses a shorter fade. Expanded track and artist names are centered, with up to two title lines. White glyphs sit directly on the background for transport. Repeat, shuffle, radio, queue, favorite, lyrics, video and other supported actions stay reachable. The artwork wash fades into black toward the transport area.
+At 411 dp, Classic keeps a square cover up to 347 dp across. Immersive widens the artwork and extends the pigment fade. Essential reduces the artwork size and uses a shorter fade. Expanded track and artist names are centered, with up to two title lines. The compact artwork and metadata move above the synced lyrics pane. White glyphs sit directly on the background for transport. Repeat, shuffle, radio, queue, favorite, lyrics, video and other supported actions stay reachable. The artwork wash fades into black toward the transport area.
 
 Synced lyrics use the existing timing and scroll behavior, with an active white line and softly dimmed inactive lines. The optional inactive-line blur is bounded. The existing 320 ms artwork flight lands at a 44 dp mini-cover, centered with the track metadata. The metadata itself changes position immediately. The Android animator scale applies to interactive motion.
 

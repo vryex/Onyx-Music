@@ -36,7 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
+import com.metrolist.music.ui.component.SonetTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -355,7 +355,7 @@ fun CachePlaylistScreen(
             headerItems = 2
         )
 
-        TopAppBar(
+        SonetTopBar(
             title = {
                 when {
                     inSelectMode -> {
@@ -552,7 +552,7 @@ private fun CachePlaylistHeader(
                     )
                 },
                 shape = androidx.compose.foundation.shape.CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = Color.Transparent,
                 modifier = Modifier.size(48.dp)
             ) {
                 Box(
@@ -579,7 +579,7 @@ private fun CachePlaylistHeader(
                 },
                 color = MaterialTheme.colorScheme.primary,
                 shape = androidx.compose.foundation.shape.CircleShape,
-                modifier = Modifier.size(72.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -614,7 +614,7 @@ private fun CachePlaylistHeader(
                     }
                 },
                 shape = androidx.compose.foundation.shape.CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = Color.Transparent,
                 modifier = Modifier.size(48.dp)
             ) {
                 Box(

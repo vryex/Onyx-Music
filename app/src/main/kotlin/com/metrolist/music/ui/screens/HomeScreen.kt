@@ -1299,8 +1299,8 @@ fun HomeScreen(
                 if (selectedChip == null) item(key = "sonet_home_title") {
                     Text(
                         text = stringResource(R.string.home),
-                        style = MaterialTheme.typography.headlineLarge,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                     )
                 }
                 if (selectedChip == null && recentlyHeard.isNotEmpty()) {
@@ -1348,7 +1348,7 @@ fun HomeScreen(
                             items(recentlyHeard.take(8), key = { it.id }) { entry ->
                                 val index = recentlyHeard.indexOfFirst { it.id == entry.id }
                                 Column(
-                                    modifier = Modifier.width(116.dp).clip(RoundedCornerShape(10.dp))
+                                    modifier = Modifier.width(104.dp).clip(RoundedCornerShape(10.dp))
                                         .clickable(enabled = !isListenTogetherGuest) {
                                             playerConnection.playQueue(
                                                 ListQueue(
@@ -1365,7 +1365,7 @@ fun HomeScreen(
                                         model = entry.thumbnailUrl?.resize(348, 348),
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
-                                        modifier = Modifier.size(116.dp).clip(RoundedCornerShape(10.dp))
+                                        modifier = Modifier.size(104.dp).clip(RoundedCornerShape(10.dp))
                                             .background(MaterialTheme.colorScheme.surfaceContainer),
                                     )
                                     Text(
@@ -1386,8 +1386,42 @@ fun HomeScreen(
                         }
                     }
                 } else if (selectedChip == null) {
-                    item(key = "sonet_history") {
-                        NavigationTitle(title = stringResource(R.string.history), onClick = { navController.navigate("history") })
+                    val first = dailySelection.firstOrNull()
+                    val featuredPlaylist = homePage?.sections.orEmpty().asSequence()
+                        .flatMap { it.items.asSequence() }.filterIsInstance<PlaylistItem>().firstOrNull()
+                    if (first != null || featuredPlaylist != null) item(key = "sonet_home_feature") {
+                        if (first != null) {
+                            val start = {
+                                if (!isListenTogetherGuest) playerConnection.playQueue(
+                                    ListQueue(title = first.title, items = dailySelection.map { it.toMediaItem() }),
+                                )
+                            }
+                            OnyxHomeHero(first.title, first.artists.joinToString { it.name }, first.thumbnail,
+                                start, start, Modifier.fillMaxWidth().padding(horizontal = 20.dp))
+                        } else if (featuredPlaylist != null) {
+                            val open = { navController.navigate("online_playlist/${featuredPlaylist.id}") }
+                            val play = {
+                                if (!isListenTogetherGuest) playerConnection.playQueue(
+                                    YouTubeQueue(WatchEndpoint(playlistId = featuredPlaylist.id)),
+                                )
+                            }
+                            OnyxHomeHero(featuredPlaylist.title, featuredPlaylist.author?.name, featuredPlaylist.thumbnail,
+                                play, open, Modifier.fillMaxWidth().padding(horizontal = 20.dp))
+                        }
+                    }
+                }
+                if (selectedChip == null && dailySelection.isNotEmpty()) item(key = "sonet_home_for_you") {
+                    val title = stringResource(R.string.sonet_for_you)
+                    val mix = stringResource(R.string.sonet_daily_mix)
+                    val play = {
+                        if (!isListenTogetherGuest) playerConnection.playQueue(
+                            ListQueue(title = mix, items = dailySelection.map { it.toMediaItem() }),
+                        )
+                    }
+                    Column {
+                        NavigationTitle(title)
+                        OnyxHomeHero(mix, null, dailySelection.first().thumbnail, play, play,
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp), height = 96.dp)
                     }
                 }
                 if (!isListenTogetherGuest && (allLocalItems.isNotEmpty() || allYtItems.isNotEmpty())) {

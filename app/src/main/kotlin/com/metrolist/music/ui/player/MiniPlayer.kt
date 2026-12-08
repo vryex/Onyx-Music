@@ -341,7 +341,7 @@ private fun NewMiniPlayer(
             modifier =
                 Modifier
                     .then(if (isTabletLandscape) Modifier.width(500.dp).align(Alignment.Center) else Modifier.fillMaxWidth())
-                    .height(60.dp)
+                    .height(54.dp)
                     .align(Alignment.Center)
                     .offset { IntOffset(offsetXAnimatable.value.roundToInt(), 0) }
                     .sonetGlass(CircleShape, miniSurface)
@@ -383,7 +383,7 @@ private fun NewMiniPlayer(
                     model = mediaMetadata?.thumbnailUrl?.resize(120, 120),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.padding(start = 4.dp).size(44.dp)
+                    modifier = Modifier.padding(start = 4.dp).size(40.dp)
                         .clip(RoundedCornerShape(6.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 )

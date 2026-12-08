@@ -1127,4 +1127,11 @@
     <string name="sonet_studio_preview">Player preview</string>
     <string name="sonet_studio_preview_active">After the lights go out</string>
     <string name="sonet_studio_preview_inactive">The melody remains</string>
+    <string name="sonet_for_you">Made for you</string>
+    <string name="sonet_daily_mix">Daily mix</string>
+    <string name="sonet_explore">Explore</string>
+    <string name="sonet_recent">Recent</string>
+    <string name="sonet_customize_experience">Customize your experience</string>
+    <string name="sonet_equalizer_system">System equalizer</string>
+    <string name="sonet_manual_equalizer">Custom</string>
 </resources>

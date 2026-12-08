@@ -1,5 +1,17 @@
 package com.metrolist.music.ui.screens.equalizer
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.VerticalSlider
+import androidx.compose.material3.SliderState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.Color
+import com.metrolist.music.LocalPlayerConnection
+import com.metrolist.music.constants.AudioNormalizationKey
+import com.metrolist.music.utils.rememberPreference
 import android.annotation.SuppressLint
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,7 +42,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import com.metrolist.music.ui.component.SonetTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -112,6 +124,10 @@ fun EqScreen(
     }
 
     val activeProfile = state.profiles.find { it.id == state.activeProfileId }
+    val manualProfile = state.profiles.find { it.id == SONET_MANUAL_EQ }
+    val eqName = stringResource(R.string.sonet_manual_equalizer)
+    val audioSession = LocalPlayerConnection.current?.player?.audioSessionId ?: 0
+    var normalized by rememberPreference(AudioNormalizationKey, true)
 
     EqScreenContent(
         profiles = state.profiles,
@@ -130,7 +146,23 @@ fun EqScreen(
             showAddMenu = false
             filePickerLauncher.launch("text/plain")
         },
-        onDeleteProfile = { viewModel.deleteProfile(it) }
+        onDeleteProfile = { viewModel.deleteProfile(it) },
+        controls = {
+            SonetEqualizerBands(
+                gains = manualProfile?.bands.orEmpty().map { it.gain.toFloat() },
+                enabled = activeProfile != null,
+                onToggle = { enabled ->
+                    if (enabled) {
+                        if (manualProfile != null) viewModel.selectProfile(manualProfile.id)
+                        else viewModel.setManualBand(0, 0.0, eqName)
+                    } else viewModel.selectProfile(null)
+                },
+                onBandChange = { index, value -> viewModel.setManualBand(index, value.toDouble(), eqName) },
+                normalized = normalized,
+                onNormalize = { normalized = it },
+                onSystemEqualizer = { com.metrolist.music.utils.openSystemEqualizer(context, audioSession) },
+            )
+        },
     )
 
     // Error dialog
@@ -187,12 +219,13 @@ private fun EqScreenContent(
     onAddMenuDismissed: () -> Unit,
     onWizardClicked: () -> Unit,
     onImportClicked: () -> Unit,
-    onDeleteProfile: (String) -> Unit
+    onDeleteProfile: (String) -> Unit,
+    controls: @Composable () -> Unit,
 ) {
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.equalizer_header)) },
+            SonetTopBar(
+                title = {},
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(
@@ -249,12 +282,9 @@ private fun EqScreenContent(
             contentPadding = PaddingValues(bottom = LocalPlayerAwareWindowInsets.current
                 .asPaddingValues().calculateBottomPadding())
         ) {
-            // Frequency response graph
-            item {
-                EqFrequencyResponseGraph(
-                    bands = activeProfile?.bands ?: emptyList(),
-                    preamp = activeProfile?.preamp ?: 0.0
-                )
+            item { controls() }
+            if (activeProfile != null && activeProfile.id != SONET_MANUAL_EQ) {
+                item { EqFrequencyResponseGraph(bands = activeProfile.bands, preamp = activeProfile.preamp) }
             }
 
             // "No Equalization" option (always first)
@@ -414,5 +444,53 @@ private fun EQProfileItem(
                 }
             }
         )
+    }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SonetEqualizerBands(
+    gains: List<Float>,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onBandChange: (Int, Float) -> Unit,
+    normalized: Boolean,
+    onNormalize: (Boolean) -> Unit,
+    onSystemEqualizer: () -> Unit,
+) {
+    Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.equalizer), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+            Switch(enabled, onToggle)
+        }
+        Text(stringResource(R.string.sonet_manual_equalizer), style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            sonetEqFrequencies.forEachIndexed { index, frequency ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val gain = gains.getOrElse(index) { 0f }
+                    val slider = remember { SliderState(value = gain, trackRange = -9f..9f) }
+                    LaunchedEffect(gain) { slider.value = gain }
+                    VerticalSlider(
+                        state = slider, enabled = enabled,
+                        onValueChange = { slider.value = it },
+                        onValueChangeFinished = { onBandChange(index, slider.value) },
+                        modifier = Modifier.height(176.dp),
+                    )
+                    Text(
+                        if (frequency < 1000.0) frequency.toInt().toString() else
+                            (frequency / 1000.0).toString().removeSuffix(".0") + "K",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+        }
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.audio_normalization), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Switch(normalized, onNormalize)
+        }
+        TextButton(onClick = onSystemEqualizer) { Text(stringResource(R.string.system_equalizer)) }
     }
 }

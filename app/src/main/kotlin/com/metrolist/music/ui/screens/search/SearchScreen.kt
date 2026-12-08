@@ -5,6 +5,8 @@
 
 package com.metrolist.music.ui.screens.search
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.border
@@ -32,7 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.metrolist.music.ui.component.SonetTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -100,16 +102,6 @@ fun SearchScreen(
     val scrollToTopCount by savedStateHandle.getStateFlow("scrollToTopCount", 0).collectAsStateWithLifecycle(initialValue = 0)
 
     var lastHandledCount by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        if (!isPlayerExpanded) {
-            kotlinx.coroutines.delay(100)
-            try {
-                focusRequester.requestFocus()
-                keyboardController?.show()
-            } catch (e: Exception) {
-            }
-        }
-    }
     LaunchedEffect(scrollToTopCount) {
         if (scrollToTopCount > lastHandledCount) {
             lastHandledCount = scrollToTopCount
@@ -192,14 +184,12 @@ fun SearchScreen(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         stringResource(R.string.search), Modifier.weight(1f),
-                        style = MaterialTheme.typography.headlineLarge,
+                        style = MaterialTheme.typography.headlineMedium,
                     )
                     LiquidIconButton(R.drawable.mic, stringResource(R.string.recognize_music),
                         { navController.navigate("recognition") }, plain = true)
-                    LiquidIconButton(R.drawable.close, stringResource(R.string.dismiss),
-                        { navController.navigateUp() }, plain = true)
                 }
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -209,7 +199,7 @@ fun SearchScreen(
                         value = query,
                         onValueChange = { query = it },
                         modifier = Modifier.weight(1f).focusRequester(focusRequester)
-                            .padding(horizontal = 12.dp, vertical = 16.dp),
+                            .padding(horizontal = 8.dp, vertical = 13.dp),
                         textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         singleLine = true,
@@ -233,20 +223,15 @@ fun SearchScreen(
                         }
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer).padding(3.dp),
-                ) {
-                    SearchScopeButton(stringResource(R.string.onyx_search_online),
-                        searchSource == SearchSource.ONLINE, { searchSource = SearchSource.ONLINE }, Modifier.weight(1f))
-                    SearchScopeButton(stringResource(R.string.filter_library),
-                        searchSource == SearchSource.LOCAL, { searchSource = SearchSource.LOCAL }, Modifier.weight(1f))
-                }
-                if (query.text.isBlank() && searchSource == SearchSource.LOCAL) {
-                    androidx.compose.material3.TextButton(onClick = { navController.navigate("mood_and_genres") }) {
-                        Text(stringResource(R.string.mood_and_genres))
+                if (query.text.isNotBlank() || searchSource == SearchSource.LOCAL) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SearchScopeButton(stringResource(R.string.onyx_search_online),
+                            searchSource == SearchSource.ONLINE, { searchSource = SearchSource.ONLINE }, Modifier.weight(1f))
+                        SearchScopeButton(stringResource(R.string.filter_library),
+                            searchSource == SearchSource.LOCAL, { searchSource = SearchSource.LOCAL }, Modifier.weight(1f))
                     }
                 }
+
             }
         },
         containerColor = MaterialTheme.colorScheme.background,
@@ -272,7 +257,15 @@ fun SearchScreen(
                         onQueryChange = { query = it },
                         onSearch = onSearchFromSuggestion,
                         onDismiss = { /* Don't dismiss when searching from suggestions */ },
-                        pureBlack = false,
+                        pureBlack = pureBlack,
+                        discovery = {
+                            SearchDiscovery(
+                                openGenres = { navController.navigate("mood_and_genres") },
+                                openCharts = { navController.navigate("charts_screen") },
+                                openReleases = { navController.navigate("new_release") },
+                                openLibrary = { searchSource = SearchSource.LOCAL },
+                            )
+                        },
                     )
                 }
             }
@@ -333,5 +326,40 @@ private fun SearchScopeButton(title: String, selected: Boolean, onClick: () -> U
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             color = if (selected) colors.onPrimary else colors.onSurface,
         )
+    }
+}
+
+
+@Composable
+private fun SearchDiscovery(
+    openGenres: () -> Unit,
+    openCharts: () -> Unit,
+    openReleases: () -> Unit,
+    openLibrary: () -> Unit,
+) {
+    val shelves = listOf(
+        Triple(R.string.mood_and_genres, Color(0xFF594273), openGenres),
+        Triple(R.string.charts, Color(0xFF384B69), openCharts),
+        Triple(R.string.new_release_albums, Color(0xFF49365F), openReleases),
+        Triple(R.string.filter_library, Color(0xFF463F67), openLibrary),
+    )
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(stringResource(R.string.sonet_explore), style = MaterialTheme.typography.titleLarge)
+        shelves.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { (title, pigment, click) ->
+                    Box(
+                        Modifier.weight(1f).height(74.dp).clip(RoundedCornerShape(12.dp))
+                            .background(Brush.linearGradient(listOf(pigment, Color(0xFF111019))))
+                            .clickable(onClick = click).padding(12.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(stringResource(title), color = Color.White,
+                            style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                    }
+                }
+            }
+        }
     }
 }

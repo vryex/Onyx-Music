@@ -37,7 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
+import com.metrolist.music.ui.component.SonetTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -411,7 +411,7 @@ fun TopPlaylistScreen(
             headerItems = 2
         )
 
-        TopAppBar(
+        SonetTopBar(
             title = {
                 when {
                     inSelectMode -> {
@@ -643,7 +643,7 @@ private fun TopPlaylistHeader(
                 },
                 color = MaterialTheme.colorScheme.primary,
                 shape = androidx.compose.foundation.shape.CircleShape,
-                modifier = Modifier.size(72.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,

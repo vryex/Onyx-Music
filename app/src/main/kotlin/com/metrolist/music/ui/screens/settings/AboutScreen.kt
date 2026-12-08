@@ -27,7 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.metrolist.music.ui.component.SonetTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -127,7 +127,7 @@ fun AboutScreen(navController: NavController) {
         )
         Spacer(Modifier.height(32.dp))
     }
-    TopAppBar(
+    SonetTopBar(
         title = { Text(stringResource(R.string.about)) },
         navigationIcon = {
             IconButton(

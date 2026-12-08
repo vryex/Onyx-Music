@@ -5,6 +5,8 @@
 
 package com.metrolist.music.ui.screens
 
+import com.metrolist.music.ui.screens.equalizer.EqScreen
+import com.metrolist.music.ui.screens.equalizer.wizard.WizardScreen
 import android.app.Activity
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -70,6 +72,7 @@ fun NavGraphBuilder.navigationBuilder(
     latestVersionName: String,
     activity: Activity,
     snackbarHostState: SnackbarHostState,
+    accountImageUrl: String? = null,
 ) {
     composable(Screens.Home.route) {
         HomeScreen(snackbarHostState = snackbarHostState)
@@ -124,7 +127,7 @@ fun NavGraphBuilder.navigationBuilder(
     }
 
     composable("account") {
-        AccountScreen(navController)
+        AccountScreen(navController, avatar = accountImageUrl, latestVersionName = latestVersionName)
     }
 
     composable("new_release") {
@@ -353,6 +356,10 @@ fun NavGraphBuilder.navigationBuilder(
     composable("settings/ai") {
         AiSettings(navController)
     }
+
+    composable("equalizer") { EqScreen() }
+
+    composable("eq_wizard") { WizardScreen(onNavigateBack = { navController.navigateUp() }) }
 
     composable("settings/player") {
         PlayerSettings(navController)

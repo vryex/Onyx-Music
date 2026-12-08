@@ -1,5 +1,7 @@
 package com.metrolist.music.ui.screens.equalizer
 
+import com.metrolist.music.eq.data.ParametricEQBand
+import com.metrolist.music.eq.data.SavedEQProfile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.metrolist.music.eq.EqualizerService
@@ -82,6 +84,24 @@ class EQViewModel @Inject constructor(
         }
     }
 
+    fun setManualBand(index: Int, value: Double, name: String) {
+        viewModelScope.launch {
+            val current = eqProfileRepository.profiles.value.find { it.id == SONET_MANUAL_EQ }
+            val bands = (current?.bands ?: sonetEqFrequencies.map { ParametricEQBand(it, 0.0) }).toMutableList()
+            if (index in bands.indices) bands[index] = bands[index].copy(gain = value.coerceIn(-9.0, 9.0))
+            val profile = SavedEQProfile(
+                id = SONET_MANUAL_EQ,
+                name = name,
+                deviceModel = "",
+                bands = bands,
+                preamp = -bands.maxOf { it.gain }.coerceAtLeast(0.0),
+                isCustom = true,
+            )
+            eqProfileRepository.saveProfile(profile)
+            eqProfileRepository.setActiveProfile(profile.id)
+        }
+    }
+
     /**
      * Clear error message
      */
@@ -135,3 +155,5 @@ class EQViewModel @Inject constructor(
         }
     }
 }
+internal const val SONET_MANUAL_EQ = "sonet-manual"
+internal val sonetEqFrequencies = listOf(60.0, 150.0, 400.0, 1000.0, 2400.0, 6400.0, 14000.0)

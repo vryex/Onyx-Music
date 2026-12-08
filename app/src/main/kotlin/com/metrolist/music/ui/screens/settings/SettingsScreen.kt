@@ -23,7 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.metrolist.music.ui.component.SonetTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -153,6 +153,11 @@ fun SettingsScreen(navController: NavController, latestVersionName: String) {
                     onClick = { navController.navigate("settings/player") }
                 ),
                 Material3SettingsItem(
+                    icon = painterResource(R.drawable.equalizer),
+                    title = { Text(stringResource(R.string.equalizer)) },
+                    onClick = { navController.navigate("equalizer") },
+                ),
+                Material3SettingsItem(
                     icon = painterResource(R.drawable.language),
                     title = { Text(stringResource(R.string.content)) },
                     onClick = { navController.navigate("settings/content") }
@@ -273,7 +278,7 @@ fun SettingsScreen(navController: NavController, latestVersionName: String) {
             }
         )
     }
-    TopAppBar(
+    SonetTopBar(
         title = { Text(stringResource(R.string.settings)) },
         navigationIcon = {
             IconButton(

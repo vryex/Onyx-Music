@@ -97,6 +97,7 @@ fun OnlineSearchScreen(
     onDismiss: () -> Unit,
     pureBlack: Boolean,
     viewModel: OnlineSearchSuggestionViewModel = hiltViewModel(),
+    discovery: (@Composable () -> Unit)? = null,
 ) {
     val navController = LocalNavController.current
     val database = LocalDatabase.current
@@ -138,6 +139,9 @@ fun OnlineSearchScreen(
                 .fillMaxSize()
                 .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background),
     ) {
+        if (query.isBlank() && discovery != null) {
+            item(key = "discovery") { discovery() }
+        }
         // Show parsed URL item at the top if present
         if (viewState.isUrlQuery && viewState.parsedUrlItem != null) {
             item(key = "parsed_url_header") {

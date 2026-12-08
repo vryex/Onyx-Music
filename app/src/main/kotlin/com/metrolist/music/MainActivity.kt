@@ -70,7 +70,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import com.metrolist.music.ui.component.SonetTopBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
@@ -1043,10 +1043,17 @@ class MainActivity : FragmentActivity() {
                                 exit = ExitTransition.None,
                             ) {
                                 Row {
-                                    TopAppBar(
-                                        title = { OnyxBrand() },
+                                    SonetTopBar(
+                                        title = {
+                                            Text(
+                                                text = if (currentRoute == Screens.Library.route) stringResource(R.string.filter_library)
+                                                    else stringResource(R.string.app_name),
+                                                style = if (currentRoute == Screens.Library.route) MaterialTheme.typography.headlineMedium
+                                                    else MaterialTheme.typography.titleMedium,
+                                            )
+                                        },
                                         actions = {
-                                            IconButton(onClick = { showAccountDialog = true }) {
+                                            IconButton(onClick = { navController.navigate("account") { launchSingleTop = true } }) {
                                                 BadgedBox(badge = {
                                                     if (latestVersionName != BuildConfig.BASE_VERSION_NAME) Badge()
                                                 }) {
@@ -1362,6 +1369,7 @@ class MainActivity : FragmentActivity() {
                                         latestVersionName = latestVersionName,
                                         activity = this@MainActivity,
                                         snackbarHostState = snackbarHostState,
+                                        accountImageUrl = accountImageUrl,
                                     )
                                 }
                             }

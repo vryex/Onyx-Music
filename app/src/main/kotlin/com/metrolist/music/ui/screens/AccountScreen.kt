@@ -5,6 +5,18 @@
 
 package com.metrolist.music.ui.screens
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Color
+import com.metrolist.music.BuildConfig
+import com.metrolist.music.ui.component.AccountSettingsDialog
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,7 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.metrolist.music.ui.component.SonetTopBar
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -79,6 +91,8 @@ import com.metrolist.music.viewmodels.AccountViewModel
 fun AccountScreen(
     navController: NavController,
     viewModel: AccountViewModel = hiltViewModel(),
+    avatar: String? = null,
+    latestVersionName: String = BuildConfig.VERSION_NAME,
 ) {
     val menuState = LocalMenuState.current
     val haptic = LocalHapticFeedback.current
@@ -101,36 +115,53 @@ fun AccountScreen(
         columns = GridCells.Adaptive(minSize = GridThumbnailHeight + if (gridItemSize == GridItemSize.BIG) 24.dp else (-24).dp),
         contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
     ) {
-        if (accountName.isNotBlank() || accountHandle.isNotBlank()) {
-            item(key = "account_identity", span = { GridItemSpan(maxLineSpan) }) {
-                val colors = MaterialTheme.colorScheme
-                Surface(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(24.dp),
-                    color = colors.surfaceContainer,
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth()
-                            .background(Brush.verticalGradient(listOf(colors.primaryContainer, colors.surfaceContainer)))
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = accountName.ifBlank { accountHandle },
-                            style = MaterialTheme.typography.headlineSmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (accountName.isNotBlank() && accountHandle.isNotBlank()) {
-                            Text(
-                                text = accountHandle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+        item(key = "account_identity", span = { GridItemSpan(maxLineSpan) }) {
+            val colors = MaterialTheme.colorScheme
+            Box(Modifier.fillMaxWidth().height(218.dp)) {
+                val wash = Brush.verticalGradient(listOf(Color(0xFF241932), Color(0xFF171323), colors.background))
+                Box(Modifier.fillMaxSize().background(wash))
+                if (avatar != null) {
+                    AsyncImage(avatar, null, Modifier.fillMaxSize().blur(28.dp), contentScale = ContentScale.Crop)
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                        listOf(Color.Black.copy(alpha = 0.35f), colors.background))))
+                }
+                Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    Box(Modifier.size(78.dp).clip(CircleShape).background(colors.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center) {
+                        if (avatar != null) {
+                            AsyncImage(avatar, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        } else {
+                            Icon(painterResource(R.drawable.account), null, tint = colors.onSurfaceVariant)
                         }
                     }
+                    Text(accountName.ifBlank { accountHandle.ifBlank { stringResource(R.string.account) } },
+                        Modifier.padding(top = 8.dp), style = MaterialTheme.typography.headlineMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (accountHandle.isNotBlank() && accountHandle != accountName) {
+                        Text(accountHandle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        item(key = "account_links", span = { GridItemSpan(maxLineSpan) }) {
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                listOf(
+                    Triple(R.drawable.history, R.string.history, "history"),
+                    Triple(R.drawable.favorite_border, R.string.liked, "auto_playlist/liked"),
+                    Triple(R.drawable.stats, R.string.stats, "stats"),
+                    Triple(R.drawable.settings, R.string.settings, "settings"),
+                ).forEach { (icon, label, route) ->
+                    Row(Modifier.fillMaxWidth().clickable { navController.navigate(route) }.height(49.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Icon(painterResource(icon), null, Modifier.size(20.dp))
+                        Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                        Icon(painterResource(R.drawable.navigate_next), null, Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                }
+                if (accountName.isBlank() && accountHandle.isBlank()) {
+                    TextButton(onClick = { navController.navigate("login") }) { Text(stringResource(R.string.login)) }
                 }
             }
         }
@@ -359,8 +390,17 @@ fun AccountScreen(
         }
     }
 
-    TopAppBar(
-        title = { Text(stringResource(R.string.account)) },
+    var showAccountSettings by remember { mutableStateOf(false) }
+    if (showAccountSettings) {
+        AccountSettingsDialog(onDismiss = { showAccountSettings = false }, latestVersionName = latestVersionName)
+    }
+    SonetTopBar(
+        title = {},
+        actions = {
+            IconButton(onClick = { showAccountSettings = true }, onLongClick = { showAccountSettings = true }) {
+                Icon(painterResource(R.drawable.more_horiz), stringResource(R.string.more_options))
+            }
+        },
         navigationIcon = {
             IconButton(
                 onClick = navController::navigateUp,

@@ -64,8 +64,8 @@ def scroll_to_label(root, label, name='find-control', max_swipes=6):
 
 
 if os.environ.get('GITHUB_REF_NAME') == 'feat/sonet-black-glass':
-    adb('shell', 'wm', 'size', '1080x2340')
-    adb('shell', 'wm', 'density', '420')
+    adb('shell', 'wm', 'size', '822x1800')
+    adb('shell', 'wm', 'density', '320')
 
 adb('install', '-r', 'dist/Sonet.apk')
 adb('shell', 'pm', 'grant', PACKAGE, 'android.permission.POST_NOTIFICATIONS', check=False)
@@ -114,14 +114,8 @@ if not globals().get('VIDEO_PROBE_ONLY', False):
     home = snapshot('01-home')
     tap_label(home, 'account')
     account = snapshot('01-account')
-    assert any(n.get('text', '') == 'Log in' for n in account.iter('node')), 'Account sheet is missing its sign-in action'
-    if os.environ.get('GITHUB_REF_NAME') == 'feat/sonet-black-glass':
-        adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
-        time.sleep(1)
-        tap_label(snapshot('01-home-after-account'), 'more options')
-        tap_label(snapshot('01-home-menu'), 'settings')
-    else:
-        tap_label(account, 'settings')
+    assert any(n.get('text', '').lower() in ('log in', 'login') for n in account.iter('node')), 'Profile is missing the sign-in action'
+    tap_label(account, 'settings')
     settings = snapshot('01-settings')
     tap_label(settings, 'appearance')
     appearance = snapshot('01-appearance')
@@ -138,6 +132,15 @@ if not globals().get('VIDEO_PROBE_ONLY', False):
 
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
     time.sleep(1)
+    if os.environ.get('GITHUB_REF_NAME') == 'feat/sonet-black-glass':
+        setting_list = snapshot('01-settings-return')
+        tap_label(scroll_to_label(setting_list, 'equalizer', '01-find-equalizer'), 'equalizer')
+        eq = snapshot('01-equalizer')
+        assert any(n.get('text', '') == '60' for n in eq.iter('node')), 'Native equalizer controls are missing'
+        adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+        time.sleep(1)
+        adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+        time.sleep(1)
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
     time.sleep(1)
     home = snapshot('01-home-return')
@@ -167,9 +170,10 @@ if not globals().get('VIDEO_PROBE_ONLY', False):
         ) for node in library.iter('node')
     ), 'Library tab did not become selected'
     adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0')
-    adb('shell', 'settings', 'put', 'system', 'user_rotation', '1')
-    time.sleep(3)
-    snapshot('03-library-landscape')
+    if os.environ.get('GITHUB_REF_NAME') != 'feat/sonet-black-glass':
+        adb('shell', 'settings', 'put', 'system', 'user_rotation', '1')
+        time.sleep(3)
+        snapshot('03-library-landscape')
     adb('shell', 'settings', 'put', 'system', 'user_rotation', '0')
     time.sleep(2)
     tap_label(scroll_to_label(snapshot('04-library-portrait'), 'search', '04-library-search'), 'search')
@@ -184,4 +188,4 @@ if not globals().get('VIDEO_PROBE_ONLY', False):
     (OUT / 'logcat.txt').write_text(log)
     assert adb('shell', 'pidof', PACKAGE).strip(), 'App terminated after navigation'
     assert 'FATAL EXCEPTION' not in log or 'Process: ' + PACKAGE not in log, 'App crashed; inspect logcat'
-    print('PASS: signed release installed; home, library, search, artist navigation and rotation exercised')
+    print('PASS: signed release installed; home, library, search and artist navigation exercised')

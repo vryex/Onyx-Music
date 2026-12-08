@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -55,7 +56,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.metrolist.music.ui.component.SonetTopBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
@@ -355,7 +356,7 @@ fun ArtistScreen(
                 item(key = "header") {
                     val thumbnail = artistPage?.artist?.thumbnail ?: libraryArtist?.artist?.thumbnailUrl
                     Box(Modifier.fillMaxWidth()) {
-                        Box(Modifier.fillMaxWidth().height(315.dp).background(artistGradient)) {
+                        Box(Modifier.fillMaxWidth().height(288.dp).background(artistGradient)) {
                             if (thumbnail != null) AsyncImage(
                                 thumbnail.resize(1080, 1080), null, contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
@@ -369,75 +370,40 @@ fun ArtistScreen(
                         }
                     Column(Modifier.fillMaxWidth().windowInsetsPadding(
                         LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top))
-                        .padding(start = 20.dp, end = 20.dp, top = 216.dp, bottom = 16.dp),
+                        .padding(start = 20.dp, end = 20.dp, top = 186.dp, bottom = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(displayArtistName ?: stringResource(R.string.widget_recognizer_unknown_artist),
                             Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineLarge,
                             fontWeight = FontWeight.Bold, fontSize = 34.sp,
                             color = Color.White,
                             maxLines = 2, textAlign = TextAlign.Start, overflow = TextOverflow.Ellipsis)
-                        // Remove only the outlined glass frame; keep the exact padding and control positions.
-                        Column(Modifier.fillMaxWidth().padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedButton(
-                                    onClick = { viewModel.toggleChannelSubscription() },
-                                    shape = RoundedCornerShape(24.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = subscriptionColor,
-                                        contentColor = subscriptionContentColor),
-                                    modifier = Modifier.weight(1f).height(48.dp).testTag("sonet_artist_subscription"),
-                                ) {
-                                    Text(stringResource(if (isChannelSubscribed) R.string.subscribed else R.string.subscribe),
-                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis)
-                                }
-                                if (!showLocal && !isGuest) {
-                                    artistPage?.artist?.radioEndpoint?.let { radioEndpoint ->
-                                        LiquidIconButton(R.drawable.radio, stringResource(R.string.radio),
-                                            { playArtistQueue(YouTubeQueue(radioEndpoint)) })
-                                    }
-                                }
-                            }
-                        }
-                        // Canonical collection actions, same order/sizes as Album/Playlist:
-                        // shuffle 48dp, play 72dp primary circle, share 48dp.
-                        val artistShuffleEndpoint =
-                            if (!showLocal && !isGuest) artistPage?.artist?.shuffleEndpoint else null
-                        if (canPlayAll || artistShuffleEndpoint != null) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                                verticalAlignment = Alignment.CenterVertically,
+                        val artistRadio = if (!showLocal && !isGuest) artistPage?.artist?.radioEndpoint else null
+                        val artistShuffle = if (!showLocal && !isGuest) artistPage?.artist?.shuffleEndpoint else null
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(
+                                onClick = { viewModel.toggleChannelSubscription() },
+                                shape = RoundedCornerShape(24.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = subscriptionColor,
+                                    contentColor = subscriptionContentColor),
+                                modifier = Modifier.height(48.dp).testTag("sonet_artist_subscription"),
                             ) {
-                                artistShuffleEndpoint?.let { shuffleEndpoint ->
-                                    Surface(
-                                        onClick = { playArtistQueue(YouTubeQueue(shuffleEndpoint)) },
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier.size(48.dp),
-                                    ) {
-                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                            Icon(painterResource(R.drawable.shuffle), stringResource(R.string.shuffle), Modifier.size(24.dp))
-                                        }
-                                    }
-                                }
-                                if (canPlayAll) {
-                                    SonetCollectionPlayButton(onPlayAllClick, Modifier.weight(1f))
-                                }
-                                Surface(
-                                    onClick = onShareArtistLink,
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier.size(48.dp),
-                                ) {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        Icon(painterResource(R.drawable.share), stringResource(R.string.share), Modifier.size(24.dp))
-                                    }
-                                }
+                                Text(stringResource(if (isChannelSubscribed) R.string.subscribed else R.string.subscribe),
+                                    style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                            artistRadio?.let { endpoint ->
+                                LiquidIconButton(R.drawable.radio, stringResource(R.string.radio),
+                                    { playArtistQueue(YouTubeQueue(endpoint)) }, plain = true)
+                            }
+                            artistShuffle?.let { endpoint ->
+                                LiquidIconButton(R.drawable.shuffle, stringResource(R.string.shuffle),
+                                    { playArtistQueue(YouTubeQueue(endpoint)) }, plain = true)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            LiquidIconButton(R.drawable.share, stringResource(R.string.share), onShareArtistLink, plain = true)
+                            if (canPlayAll) SonetCollectionPlayButton(onPlayAllClick)
                         }
                     }
                     }
@@ -920,7 +886,7 @@ fun ArtistScreen(
         )
     }
 
-    TopAppBar(
+    SonetTopBar(
         title = { if (!transparentAppBar) Text(displayArtistName.orEmpty()) },
         navigationIcon = {
             IconButton(
