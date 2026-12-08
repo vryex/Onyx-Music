@@ -863,17 +863,14 @@ fun BottomSheetPlayer(
         },
     ) {
         val metadataContent: @Composable (MediaMetadata) -> Unit = { mediaMetadata ->
-            // Only the horizontal cover slot animates. A global bounds animation
-            // here also chased the parent's fullscreen resize, delaying the title
+            // Nothing in the title row animates between cover and lyrics
+            // mode: the slot snaps to its place instead of sliding, so the
+            // title never drifts sideways. A global bounds animation here
+            // also chased the parent's fullscreen resize, delaying the title
             // and separating it from its cover, slider and buttons.
             val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
             val showLyricsCover = showInlineLyrics && !isLandscape && !mediaMetadata.thumbnailUrl.isNullOrBlank()
             val coverSize = if (LocalConfiguration.current.screenWidthDp < 360) 34.dp else 44.dp
-            val coverInset = if (showLyricsCover) coverSize + 8.dp else 0.dp
-            val coverSlotWidth = animateDpAsState(
-                coverInset,
-                tween(320), label = "metadataCoverSlot",
-            )
             // The title and artists are centered on the full screen width.
             // A spacer the same width as the action buttons balances them
             // on the left, so the text does not shift towards the right.
@@ -883,35 +880,19 @@ fun BottomSheetPlayer(
             // ("Not Allowed" showed as "N", "TV Girl" as "..."). In lyrics
             // mode there is no balancing spacer; the text is centered in
             // the space between the left edge and the buttons instead.
-            val actionsWidth by animateDpAsState(
-                if (showInlineLyrics) 0.dp else 96.dp,
-                tween(320), label = "metadataActionsSlot",
-            )
+            // The spacer swaps instantly: animating it slid the title
+            // sideways while switching modes.
+            val actionsWidth = if (showInlineLyrics) 0.dp else 96.dp
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Spacer(Modifier.width(actionsWidth))
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    if (!isLandscape) {
-                        Box(
-                            Modifier.align(Alignment.CenterStart).size(coverSize)
-                                .onGloballyPositioned(artworkPlacement::placeTarget),
-                        )
-                    }
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .layout { measurable, constraints ->
-                                // Measure text once for its destination width; animate
-                                // placement only, without relaying out text each frame.
-                                val inset = coverInset.roundToPx()
-                                val text = measurable.measure(constraints.offset(horizontal = -inset))
-                                layout(text.width + inset, text.height) {
-                                    text.placeRelative(coverSlotWidth.value.roundToPx(), 0)
-                                }
-                            },
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
+                    // Title + artists, shared by both modes; the caller
+                    // picks the width.
+                    val titleColumn: @Composable (Modifier) -> Unit = { columnModifier ->
+                        Column(columnModifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             mediaMetadata.title,
                             style = if (showInlineLyrics) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
@@ -963,6 +944,25 @@ fun BottomSheetPlayer(
                                 }
                             }
                         }
+                    }
+                    }
+                    if (showLyricsCover) {
+                        // Cover + title centered as one group, so the
+                        // thumbnail sits next to the title instead of
+                        // pinned to the far left edge while the title
+                        // is centered.
+                        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Row(Modifier.widthIn(max = maxWidth), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    Modifier.size(coverSize)
+                                        .onGloballyPositioned(artworkPlacement::placeTarget),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                titleColumn(Modifier.widthIn(max = maxWidth - coverSize - 8.dp))
+                            }
+                        }
+                    } else {
+                        titleColumn(Modifier.fillMaxWidth())
                     }
                 }
                 val favorite = if (currentSong?.song?.isEpisode == true) currentSong?.song?.inLibrary != null else currentSong?.song?.liked == true
