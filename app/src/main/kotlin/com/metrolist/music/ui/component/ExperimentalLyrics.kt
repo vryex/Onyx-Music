@@ -5,6 +5,8 @@
 
 package com.metrolist.music.ui.component
 
+import com.metrolist.music.constants.SonetLyricsBlurKey
+
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
@@ -89,7 +91,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.metrolist.music.LocalDatabase
 import com.metrolist.music.LocalListenTogetherManager
-import com.metrolist.music.ui.theme.rememberLyricsAccent
 import com.metrolist.music.ui.theme.rememberSonetLyricsFontFamily
 import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
@@ -299,7 +300,8 @@ fun ExperimentalLyrics(
     }
 
     // Distinct artwork accent for synced active words; background stays unchanged.
-    val expressiveAccent by rememberLyricsAccent(mediaMetadata?.thumbnailUrl)
+    val expressiveAccent = Color.White
+    val inactiveBlur by rememberPreference(SonetLyricsBlurKey, 0f)
     val lyricsFontFamily = rememberSonetLyricsFontFamily()
 
     var activeLineIndices by remember { mutableStateOf(emptySet<Int>()) }
@@ -766,6 +768,7 @@ fun ExperimentalLyrics(
                                     val bgVisible = item.isBackground && (activeLineIndices.contains(pairedMainLineIndex) || activeLineIndices.contains(index) || isInGapWithMain)
 
                                     LyricsLine(
+                                        inactiveBlur = inactiveBlur,
                                         index = index, item = item, isSynced = isSynced,
                                         isActiveLine = isActiveLine,
                                         bgVisible = bgVisible, isSelected = selectedIndices.contains(index),

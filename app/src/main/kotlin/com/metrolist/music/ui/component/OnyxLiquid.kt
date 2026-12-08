@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -78,6 +79,7 @@ fun LiquidIconButton(
     contentColor: Color? = null,
     plain: Boolean = false,
     showBorder: Boolean = true,
+    iconSize: androidx.compose.ui.unit.Dp = if (emphasized) 28.dp else 22.dp,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -113,7 +115,7 @@ fun LiquidIconButton(
         Icon(
             painterResource(icon), description,
             tint = contentColor ?: MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(if (emphasized) 28.dp else 22.dp),
+            modifier = Modifier.size(iconSize),
         )
     }
 }
@@ -136,6 +138,15 @@ private fun ObservatoryStars(modifier: Modifier = Modifier) {
 }
 
 @Composable
+fun SonetCollectionPlayButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Button(onClick, modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(10.dp)) {
+        Icon(painterResource(R.drawable.play), null, Modifier.size(20.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(stringResource(R.string.play), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
 fun OnyxHomeHero(
     title: String?,
     artist: String?,
@@ -148,8 +159,8 @@ fun OnyxHomeHero(
     val artTone by rememberArtworkColor(artwork?.resize(224, 224))
     val (accent, onAccent) = rememberOnyxAccent(artwork)
     Box(
-        modifier = modifier.height(274.dp)
-            .clip(RoundedCornerShape(OnyxRadius))
+        modifier = modifier.height(184.dp)
+            .clip(RoundedCornerShape(14.dp))
             .background(artTone)
             .clickable(role = Role.Button, onClick = onExplore),
     ) {
@@ -163,11 +174,9 @@ fun OnyxHomeHero(
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = .10f),
-                    .32f to Color.Transparent,
-                    .62f to artTone.copy(alpha = .12f),
-                    .82f to Color.Black.copy(alpha = .76f),
-                    1f to Color.Black.copy(alpha = .96f),
+                    0f to Color.Transparent,
+                    .45f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = .90f),
                 ),
             ),
         )
@@ -249,21 +258,19 @@ fun OnyxCollectionCard(title: String, subtitle: String, icon: Int, onClick: (() 
 fun OnyxPlayerHeader(onCollapse: () -> Unit, onEqualizer: () -> Unit, modifier: Modifier = Modifier, onVideo: (() -> Unit)? = null, videoSelected: Boolean = false, showCast: Boolean = false, playbackSource: String? = null, contentColor: Color = Color.White) {
     Row(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        LiquidIconButton(R.drawable.expand_more, stringResource(R.string.onyx_minimize_player), onCollapse, plain = true)
+        LiquidIconButton(R.drawable.expand_more, stringResource(R.string.onyx_minimize_player), onCollapse, contentColor = contentColor, plain = true)
         Column(Modifier.weight(1f).padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(stringResource(R.string.sonet_now_playing), style = MaterialTheme.typography.labelMedium,
-                color = contentColor, letterSpacing = 2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!playbackSource.isNullOrBlank()) {
                 Text(stringResource(R.string.sonet_playback_from, playbackSource),
-                    style = MaterialTheme.typography.labelSmall, color = contentColor.copy(alpha = 0.84f),
+                    style = MaterialTheme.typography.labelSmall, color = contentColor.copy(alpha = 0.64f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (showCast) CastButton(tintColor = contentColor)
             if (onVideo != null) LiquidIconButton(R.drawable.slow_motion_video, stringResource(R.string.onyx_video), onVideo,
-                modifier = Modifier.alpha(if (videoSelected) 1f else .55f).semantics { selected = videoSelected }, plain = true)
-            LiquidIconButton(R.drawable.equalizer, stringResource(R.string.equalizer), onEqualizer, plain = true)
+                modifier = Modifier.alpha(if (videoSelected) 1f else .55f).semantics { selected = videoSelected }, contentColor = contentColor, plain = true)
+            LiquidIconButton(R.drawable.equalizer, stringResource(R.string.equalizer), onEqualizer, contentColor = contentColor, plain = true)
         }
     }
 }

@@ -274,9 +274,9 @@ inline fun ListItem(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .height(ListItemHeight + 8.dp)
-            .padding(horizontal = 12.dp)
-            .clip(RoundedCornerShape(24.dp))
+            .height(ListItemHeight)
+            .padding(horizontal = 14.dp)
+            .clip(RoundedCornerShape(8.dp))
             .background(
                 if (isSelected == true || isActive) MaterialTheme.colorScheme.surfaceContainerHigh
                 else Color.Transparent,
@@ -335,7 +335,7 @@ inline fun ListItem(
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -581,7 +581,7 @@ fun SongListItem(
                      isSelected = isSelected,
                      isActive = isActive,
                      isPlaying = isPlaying,
-                     shape = RoundedCornerShape(ThumbnailCornerRadius),
+                     shape = RoundedCornerShape(6.dp),
                      modifier = Modifier.size(ListThumbnailSize)
                  )
              },

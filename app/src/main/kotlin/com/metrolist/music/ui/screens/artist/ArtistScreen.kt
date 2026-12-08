@@ -104,6 +104,7 @@ import com.metrolist.music.LocalListenTogetherManager
 import com.metrolist.music.LocalPlayerAwareWindowInsets
 import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
+import com.metrolist.music.ui.component.SonetCollectionPlayButton
 import com.metrolist.music.constants.HideExplicitKey
 import com.metrolist.music.constants.ShowArtistDescriptionKey
 import com.metrolist.music.constants.ShowArtistSubscriberCountKey
@@ -354,7 +355,7 @@ fun ArtistScreen(
                 item(key = "header") {
                     val thumbnail = artistPage?.artist?.thumbnail ?: libraryArtist?.artist?.thumbnailUrl
                     Box(Modifier.fillMaxWidth()) {
-                        Box(Modifier.fillMaxWidth().height(460.dp).background(artistGradient)) {
+                        Box(Modifier.fillMaxWidth().height(315.dp).background(artistGradient)) {
                             if (thumbnail != null) AsyncImage(
                                 thumbnail.resize(1080, 1080), null, contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
@@ -368,18 +369,14 @@ fun ArtistScreen(
                         }
                     Column(Modifier.fillMaxWidth().windowInsetsPadding(
                         LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top))
-                        .padding(start = 20.dp, end = 20.dp, top = 240.dp, bottom = 20.dp),
+                        .padding(start = 20.dp, end = 20.dp, top = 216.dp, bottom = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                        Text(stringResource(R.string.artists),
-                            Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .25f), RoundedCornerShape(32.dp))
-                                .padding(horizontal = 14.dp, vertical = 7.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary)
                         Text(displayArtistName ?: stringResource(R.string.widget_recognizer_unknown_artist),
                             Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.Medium, fontSize = 36.sp,
-                            maxLines = 3, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+                            fontWeight = FontWeight.Bold, fontSize = 34.sp,
+                            color = Color.White,
+                            maxLines = 2, textAlign = TextAlign.Start, overflow = TextOverflow.Ellipsis)
                         // Remove only the outlined glass frame; keep the exact padding and control positions.
                         Column(Modifier.fillMaxWidth().padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -428,21 +425,7 @@ fun ArtistScreen(
                                     }
                                 }
                                 if (canPlayAll) {
-                                    Surface(
-                                        onClick = onPlayAllClick,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        shape = CircleShape,
-                                        modifier = Modifier.size(72.dp),
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.play),
-                                                contentDescription = stringResource(R.string.play),
-                                                tint = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.size(32.dp),
-                                            )
-                                        }
-                                    }
+                                    SonetCollectionPlayButton(onPlayAllClick, Modifier.weight(1f))
                                 }
                                 Surface(
                                     onClick = onShareArtistLink,

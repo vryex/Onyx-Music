@@ -17,11 +17,11 @@ const val CONTENT_TYPE_ARTIST = 3
 const val CONTENT_TYPE_ALBUM = 4
 const val CONTENT_TYPE_PLAYLIST = 5
 
-val NavigationBarHeight = 64.dp
-val SlimNavBarHeight = 64.dp
+val NavigationBarHeight = 60.dp
+val SlimNavBarHeight = 60.dp
 val MiniPlayerHeight = 64.dp
 val MinMiniPlayerHeight = 16.dp
-val MiniPlayerBottomSpacing = 8.dp // Space between MiniPlayer and NavigationBar
+val MiniPlayerBottomSpacing = 2.dp
 val QueuePeekHeight = 64.dp
 val AppBarHeight = 64.dp
 

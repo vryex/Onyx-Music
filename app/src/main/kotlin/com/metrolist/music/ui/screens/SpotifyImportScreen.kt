@@ -11,7 +11,12 @@ import androidx.compose.ui.platform.LocalContext
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -25,6 +30,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -38,6 +47,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -73,39 +85,86 @@ fun SpotifyImportScreen(navController: NavController, viewModel: SpotifyImportVi
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else viewModel.import()
     }
+    val colors = MaterialTheme.colorScheme
     Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0),
         modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("sonet_spotify_import"), topBar = {
             TopAppBar(title = { Text(stringResource(R.string.spotify_import_title)) }, navigationIcon = {
-                TextButton(onClick = { navController.navigateUp() }) { Text(stringResource(R.string.spotify_import_back)) }
+                IconButton(onClick = { navController.navigateUp() }) {
+                    Icon(painterResource(R.drawable.arrow_back), stringResource(R.string.spotify_import_back))
+                }
             })
         }) { padding ->
         LazyColumn(modifier = Modifier.padding(padding)
             .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)),
             contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            item { Text(stringResource(R.string.spotify_import_description)) }
-            item { Text(stringResource(R.string.spotify_import_background_help)) }
+            item(key = "spotify_description") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(colors.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(painterResource(R.drawable.library_music), null, Modifier.size(28.dp), tint = colors.primary)
+                    }
+                    Text(
+                        stringResource(if (state.validSongs > 0) R.string.spotify_import_title else R.string.spotify_import_description),
+                        style = if (state.validSongs > 0) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
+                    )
+                    Text(
+                        stringResource(R.string.spotify_import_background_help),
+                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                    )
+                }
+            }
             if (notificationDenied) item { Text(stringResource(R.string.spotify_import_notification_denied), modifier = Modifier.testTag("sonet_spotify_notification_denied")) }
             item { OutlinedTextField(value = link, onValueChange = { link = it },
                 modifier = Modifier.fillMaxWidth().testTag("sonet_spotify_playlist_link"),
                 label = { Text(stringResource(R.string.spotify_import_playlist_hint)) },
-                singleLine = true, enabled = !state.busy) }
-            item { Button(shape = RoundedCornerShape(24.dp), modifier = Modifier.testTag("sonet_spotify_load_playlist"),
+                singleLine = true, enabled = !state.busy, shape = RoundedCornerShape(12.dp)) }
+            item { Button(shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("sonet_spotify_load_playlist"),
                 enabled = !state.busy && link.isNotBlank(), onClick = { viewModel.loadPlaylist(link) }) {
                 Text(stringResource(R.string.spotify_import_load_playlist))
             } }
             if (state.validSongs > 0) {
-                item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(state.playlistName)
-                    Text(stringResource(R.string.spotify_import_preview, state.validSongs, state.skippedRows))
-                    state.preview.forEach { Text(it) }
-                } }
-                item { Button(shape = RoundedCornerShape(24.dp), modifier = Modifier.testTag(if (state.resumable) "sonet_spotify_resume" else "sonet_spotify_import_button"), enabled = !state.busy && state.pendingSongs != 0, onClick = startImport) {
+                item {
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                            .background(colors.surfaceContainer).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(state.playlistName, style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            stringResource(R.string.spotify_import_preview, state.validSongs, state.skippedRows),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                        if (!state.busy) state.preview.forEach { title ->
+                            HorizontalDivider()
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(painterResource(R.drawable.music_note), null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+                                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+                item { Button(shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(if (state.resumable) "sonet_spotify_resume" else "sonet_spotify_import_button"), enabled = !state.busy && state.pendingSongs != 0, onClick = startImport) {
                     Text(stringResource(if (state.resumable) R.string.spotify_import_resume else if (state.complete || state.cancelled || state.error != null) R.string.spotify_import_retry else R.string.spotify_import_start))
                 } }
             }
             if (state.busy) item { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (!state.loading && state.progress.total > 0) {
-                    LinearProgressIndicator(progress = { state.progress.processed.toFloat() / state.progress.total }, modifier = Modifier.fillMaxWidth())
+                    val fraction = (state.progress.processed.toFloat() / state.progress.total).coerceIn(0f, 1f)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${state.progress.processed} / ${state.progress.total}", style = MaterialTheme.typography.titleMedium)
+                        Text("${(fraction * 100).toInt()}%", style = MaterialTheme.typography.titleMedium)
+                    }
+                    LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
                 } else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 Text(stringResource(if (state.loading) R.string.spotify_import_playlist_loading else R.string.spotify_import_running))
                 if (state.backgroundImport) TextButton(modifier = Modifier.testTag("sonet_spotify_pause"), onClick = viewModel::pause) {

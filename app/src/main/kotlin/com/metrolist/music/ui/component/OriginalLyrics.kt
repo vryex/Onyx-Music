@@ -5,6 +5,9 @@
 
 package com.metrolist.music.ui.component
 
+import androidx.compose.ui.draw.blur
+import com.metrolist.music.constants.SonetLyricsBlurKey
+
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
@@ -134,6 +137,7 @@ import com.metrolist.music.constants.LyricsRomanizeCyrillicByLineKey
 import com.metrolist.music.constants.LyricsRomanizeList
 import com.metrolist.music.constants.LyricsScrollKey
 import com.metrolist.music.constants.LyricsTextPositionKey
+import com.metrolist.music.constants.DefaultLyricsTextSize
 import com.metrolist.music.constants.LyricsTextSizeKey
 import com.metrolist.music.constants.OpenRouterApiKey
 import com.metrolist.music.constants.OpenRouterBaseUrlKey
@@ -172,7 +176,6 @@ import com.metrolist.music.ui.screens.settings.defaultList
 import com.metrolist.music.ui.utils.fadingEdge
 import com.metrolist.music.utils.ComposeToImage
 import com.metrolist.music.utils.rememberEnumPreference
-import com.metrolist.music.ui.theme.rememberLyricsAccent
 import com.metrolist.music.ui.theme.rememberSonetLyricsFontFamily
 import com.metrolist.music.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
@@ -210,7 +213,7 @@ fun OriginalLyrics(
     val shareLyricsStr = stringResource(R.string.share_lyrics)
     val failedToCreateImageTemplate = stringResource(R.string.failed_to_create_image)
 
-    val lyricsTextPosition by rememberEnumPreference(LyricsTextPositionKey, LyricsPosition.CENTER)
+    val lyricsTextPosition by rememberEnumPreference(LyricsTextPositionKey, LyricsPosition.LEFT)
     val changeLyrics by rememberPreference(LyricsClickKey, true)
     val scrollLyrics by rememberPreference(LyricsScrollKey, true)
     val romanizeLyricsList = rememberPreference(LyricsRomanizeList, "")
@@ -218,7 +221,8 @@ fun OriginalLyrics(
     val romanizeCyrillicByLine by rememberPreference(LyricsRomanizeCyrillicByLineKey, false)
     val lyricsGlowEffect by rememberPreference(LyricsGlowEffectKey, false)
     val lyricsAnimationStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.APPLE)
-    val lyricsTextSize by rememberPreference(LyricsTextSizeKey, 24f)
+    val inactiveBlur by rememberPreference(SonetLyricsBlurKey, 0f)
+    val lyricsTextSize by rememberPreference(LyricsTextSizeKey, DefaultLyricsTextSize)
     val lyricsLineSpacing by rememberPreference(LyricsLineSpacingKey, 1.3f)
     val lyricsFontFamily = rememberSonetLyricsFontFamily()
 
@@ -423,7 +427,7 @@ fun OriginalLyrics(
     }
 
     // Keep both lyrics renderers consistent without changing the background palette.
-    val expressiveAccent by rememberLyricsAccent(mediaMetadata?.thumbnailUrl)
+    val expressiveAccent = Color.White
 
     var currentLineIndex by remember {
         mutableIntStateOf(-1)
@@ -1036,9 +1040,14 @@ fun OriginalLyrics(
                         // Smaller scale for background vocals
                         val bgScale = if (item.isBackground) 0.85f else 1f
 
+                        val isActiveLine = (isActiveByIndex || isActiveByTime) && isSynced
                         Column(
                             modifier =
-                                itemModifier.graphicsLayer {
+                                itemModifier.then(
+                                    if (isSynced && !isActiveLine && inactiveBlur > 0f)
+                                        Modifier.blur(inactiveBlur.coerceIn(0f, 3f).dp)
+                                    else Modifier
+                                ).graphicsLayer {
                                     this.alpha = if (item.isBackground) alpha * 0.8f else alpha
                                     this.scaleX = scale * bgScale
                                     this.scaleY = scale * bgScale
@@ -1046,7 +1055,6 @@ fun OriginalLyrics(
                             horizontalAlignment = agentAlignment,
                         ) {
                             // Use time-based active check to sync both main and background lines with same timestamp
-                            val isActiveLine = (isActiveByIndex || isActiveByTime) && isSynced
                             val lineColor =
                                 if (isActiveLine) {
                                     if (item.isBackground) expressiveAccent.copy(alpha = 0.85f) else expressiveAccent

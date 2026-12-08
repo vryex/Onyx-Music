@@ -9,6 +9,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,7 +44,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -54,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.metrolist.music.LocalNavController
+import com.metrolist.music.LocalPlayerAwareWindowInsets
 import com.metrolist.innertube.models.AlbumItem
 import com.metrolist.innertube.models.ArtistItem
 import com.metrolist.innertube.models.EpisodeItem
@@ -77,6 +82,7 @@ import com.metrolist.music.ui.menu.YouTubePlaylistMenu
 import com.metrolist.music.ui.menu.YouTubeSongMenu
 import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.viewmodels.OnlineSearchSuggestionViewModel
+import com.metrolist.music.viewmodels.MoodAndGenresViewModel
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
@@ -126,7 +132,7 @@ fun OnlineSearchScreen(
 
     LazyColumn(
         state = lazyListState,
-        contentPadding = WindowInsets.systemBars.only(WindowInsetsSides.Bottom).asPaddingValues(),
+        contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues(),
         modifier =
             Modifier
                 .fillMaxSize()
@@ -380,9 +386,8 @@ fun OnlineSearchScreen(
         if (viewState.history.isNotEmpty()) {
             item(key = "history_header") {
                 Text(
-                    text = stringResource(R.string.history),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = stringResource(R.string.search_history),
+                    style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 4.dp),
                 )
             }
@@ -407,6 +412,47 @@ fun OnlineSearchScreen(
                 modifier = Modifier.animateItem(),
                 pureBlack = pureBlack,
             )
+        }
+
+        if (query.isBlank()) item(key = "sonet_explore_genres") {
+            val genreViewModel: MoodAndGenresViewModel = hiltViewModel()
+            val groups by genreViewModel.moodAndGenres.collectAsStateWithLifecycle()
+            val genres = groups.orEmpty().flatMap { it.items }.distinctBy { it.title }.take(6)
+            val colors = MaterialTheme.colorScheme
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    stringResource(R.string.mood_and_genres),
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                genres.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { genre ->
+                            val tint = lerp(colors.surfaceContainerHigh, Color(genre.stripeColor), 0.23f)
+                            Box(
+                                modifier = Modifier.weight(1f).height(64.dp).clip(RoundedCornerShape(10.dp))
+                                    .background(tint)
+                                    .clickable {
+                                        navController.navigate("youtube_browse/${genre.endpoint.browseId}?params=${genre.endpoint.params}")
+                                    }.padding(12.dp),
+                                contentAlignment = Alignment.BottomStart,
+                            ) {
+                                Text(
+                                    genre.title, style = MaterialTheme.typography.titleMedium,
+                                    color = colors.onSurface,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+                androidx.compose.material3.TextButton(onClick = { navController.navigate("mood_and_genres") }) {
+                    Text(stringResource(R.string.mood_and_genres))
+                }
+            }
         }
 
         items(viewState.suggestions, key = { "suggestion_$it" }) { query ->

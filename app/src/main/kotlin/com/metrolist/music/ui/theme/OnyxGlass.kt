@@ -51,18 +51,19 @@ fun Modifier.onyxGlass(
     emphasized: Boolean = false,
     showBorder: Boolean = true,
 ): Modifier {
+    val colors = MaterialTheme.colorScheme
     return clip(shape)
-        .background(if (emphasized) Color(0xFF242424) else Color(0xFF141414))
+        .background(if (emphasized) colors.surfaceContainerHigh else colors.surfaceContainer)
         .drawWithCache {
             val innerLight = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.045f), Color.Transparent))
             onDrawBehind { drawRect(innerLight) }
         }
-        .then(if (showBorder) Modifier.border(1.dp, GlassEdge, shape) else Modifier)
+        .then(if (showBorder) Modifier.border(1.dp, colors.outlineVariant, shape) else Modifier)
 }
 
 @Composable
 fun Modifier.onyxBackdrop(): Modifier {
-    return background(MidnightCanvas)
+    return background(MaterialTheme.colorScheme.background)
 }
 
 @Composable
@@ -75,7 +76,7 @@ fun OnyxBrand(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {
-        Icon(painterResource(R.drawable.sonet_mark), null, modifier = Modifier.size(24.dp), tint = Color.White)
+        Icon(painterResource(R.drawable.sonet_mark), null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurface)
         Column {
             Text(
                 text = stringResource(R.string.app_name),

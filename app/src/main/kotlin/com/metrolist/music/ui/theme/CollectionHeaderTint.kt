@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -34,7 +36,9 @@ fun CollectionHeaderTint(
     queueStyle: Boolean = false,
 ) {
     val color by rememberArtworkColor(artwork)
-    val gradient = remember(color, queueStyle) {
+    val canvas = MaterialTheme.colorScheme.background
+    val strength = if (canvas.luminance() < 0.5f) 0.62f else 0.16f
+    val gradient = remember(color, queueStyle, canvas, strength) {
         if (queueStyle) {
             // Player artwork is intentionally darkened for readable white labels.
             // Lift it slightly only for the queue; otherwise its 440dp wash had
@@ -49,10 +53,9 @@ fun CollectionHeaderTint(
             )
         } else {
             Brush.verticalGradient(
-                0.00f to lerp(Color.Black, color, 0.45f),
-                0.36f to lerp(Color.Black, color, 0.22f),
-                0.72f to lerp(Color.Black, color, 0.05f),
-                1.00f to Color.Black,
+                0.00f to lerp(canvas, color, strength),
+                0.42f to lerp(canvas, color, strength * 0.52f),
+                1.00f to canvas,
             )
         }
     }

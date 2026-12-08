@@ -6,10 +6,12 @@
 package com.metrolist.music.ui.screens.settings
 
 import android.os.Build
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,7 +46,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -58,6 +63,7 @@ import com.metrolist.music.constants.CropAlbumArtKey
 import com.metrolist.music.constants.DefaultOpenTabKey
 import com.metrolist.music.constants.DensityScale
 import com.metrolist.music.constants.DensityScaleKey
+import com.metrolist.music.constants.DarkModeKey
 import com.metrolist.music.constants.DynamicThemeKey
 import com.metrolist.music.constants.EnableDynamicIconKey
 import com.metrolist.music.constants.EnableHighRefreshRateKey
@@ -77,6 +83,7 @@ import com.metrolist.music.constants.LyricsGlowEffectKey
 import com.metrolist.music.constants.LyricsLineSpacingKey
 import com.metrolist.music.constants.LyricsScrollKey
 import com.metrolist.music.constants.LyricsTextPositionKey
+import com.metrolist.music.constants.DefaultLyricsTextSize
 import com.metrolist.music.constants.LyricsTextSizeKey
 import com.metrolist.music.constants.PlayerBackgroundStyle
 import com.metrolist.music.constants.PlayerBackgroundStyleKey
@@ -121,6 +128,7 @@ fun AppearanceSettings(
     navController: NavController,
     snackbarHostState: SnackbarHostState,
 ) {
+    val (darkMode, onDarkModeChange) = rememberEnumPreference(DarkModeKey, DarkMode.ON)
     val (dynamicTheme, onDynamicThemeChange) =
         rememberPreference(
             DynamicThemeKey,
@@ -182,7 +190,7 @@ fun AppearanceSettings(
     val (lyricsPosition, onLyricsPositionChange) =
         rememberEnumPreference(
             LyricsTextPositionKey,
-            defaultValue = LyricsPosition.CENTER,
+            defaultValue = LyricsPosition.LEFT,
         )
     val (lyricsClick, onLyricsClickChange) = rememberPreference(LyricsClickKey, defaultValue = true)
     val (lyricsScroll, onLyricsScrollChange) =
@@ -204,7 +212,7 @@ fun AppearanceSettings(
             LyricsAnimationStyleKey,
             defaultValue = LyricsAnimationStyle.FADE,
         )
-    val (lyricsTextSize, onLyricsTextSizeChange) = rememberPreference(LyricsTextSizeKey, defaultValue = 24f)
+    val (lyricsTextSize, onLyricsTextSizeChange) = rememberPreference(LyricsTextSizeKey, defaultValue = DefaultLyricsTextSize)
     val (lyricsLineSpacing, onLyricsLineSpacingChange) = rememberPreference(LyricsLineSpacingKey, defaultValue = 1.2f)
 
     var showExperimentalLyricsBetaDialog by remember { mutableStateOf(false) }
@@ -246,7 +254,7 @@ fun AppearanceSettings(
     val (slimNav, onSlimNavChange) =
         rememberPreference(
             SlimNavBarKey,
-            defaultValue = false,
+            defaultValue = true,
         )
 
     val (densityScale, onDensityScaleChange) = rememberPreference(DensityScaleKey, defaultValue = 1f)
@@ -371,7 +379,7 @@ fun AppearanceSettings(
             buttons = {
                 TextButton(
                     onClick = {
-                        tempTextSize = 24f
+                        tempTextSize = DefaultLyricsTextSize
                     },
                 ) {
                     Text(stringResource(R.string.reset))
@@ -847,10 +855,54 @@ fun AppearanceSettings(
         Modifier
             .windowInsetsPadding(LocalPlayerAwareWindowInsets.current)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 20.dp),
     ) {
+        SonetStudio()
+        Spacer(Modifier.height(24.dp))
+        Text(
+            stringResource(R.string.theme), style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(bottom = 12.dp),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                DarkMode.AUTO to R.string.cd_system_mode,
+                DarkMode.OFF to R.string.cd_light_mode,
+                DarkMode.ON to R.string.cd_dark_mode,
+            ).forEach { (mode, label) ->
+                val selected = darkMode == mode
+                val shape = RoundedCornerShape(12.dp)
+                Column(
+                    Modifier.weight(1f).clip(shape)
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .border(
+                            1.dp,
+                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                            shape,
+                        )
+                        .selectable(selected, role = Role.RadioButton) { onDarkModeChange(mode) }
+                        .padding(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val light = mode == DarkMode.OFF
+                    Box(
+                        Modifier.fillMaxWidth().height(32.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (light) Color(0xFFF0EFF1) else Color(0xFF1B1B1F)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth(.55f).height(5.dp)
+                                .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp)),
+                        )
+                    }
+                    Text(stringResource(label), style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
         Material3SettingsGroup(
-            title = stringResource(R.string.theme),
+            title = stringResource(R.string.theme_colors),
             items =
                 buildList {
                     add(

@@ -8,7 +8,6 @@ package com.metrolist.music.ui.player
 import com.metrolist.music.ui.component.LiquidIconButton
 import com.metrolist.music.ui.component.OnyxPlayerHeader
 import com.metrolist.music.ui.theme.SonetLyricsBackdrop
-import com.metrolist.music.ui.theme.onArtworkColor
 import com.metrolist.music.ui.theme.readableArtworkAccent
 import com.metrolist.music.ui.theme.rememberArtworkTones
 import com.metrolist.music.ui.utils.resize
@@ -106,7 +105,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -126,6 +124,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
@@ -149,6 +148,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -175,10 +175,14 @@ import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
 import com.metrolist.music.constants.CropAlbumArtKey
 import com.metrolist.music.constants.DarkModeKey
+import com.metrolist.music.constants.DynamicThemeKey
+import com.metrolist.music.constants.SelectedThemeColorKey
 import com.metrolist.music.constants.HidePlayerThumbnailKey
 import com.metrolist.music.constants.HideStatusBarOnFullscreenKey
 import com.metrolist.music.constants.KeepScreenOn
 import com.metrolist.music.constants.PlayerBackgroundStyle
+import com.metrolist.music.constants.SonetPlayerLayout
+import com.metrolist.music.constants.SonetPlayerLayoutKey
 import com.metrolist.music.constants.PlayerBackgroundStyleKey
 import com.metrolist.music.constants.PlayerButtonsStyle
 import com.metrolist.music.constants.PlayerButtonsStyleKey
@@ -210,6 +214,7 @@ import com.metrolist.music.ui.component.WavySlider
 import com.metrolist.music.ui.component.rememberBottomSheetState
 import com.metrolist.music.ui.menu.PlayerMenu
 import com.metrolist.music.ui.screens.settings.DarkMode
+import com.metrolist.music.ui.theme.DefaultThemeColor
 import com.metrolist.music.ui.theme.PlayerColorExtractor
 import com.metrolist.music.ui.theme.PlayerSliderColors
 import com.metrolist.music.ui.utils.ShowMediaInfo
@@ -263,13 +268,14 @@ fun BottomSheetPlayer(
         key = PlayerBackgroundStyleKey,
         defaultValue = PlayerBackgroundStyle.GRADIENT,
     )
+    val layout by rememberEnumPreference(SonetPlayerLayoutKey, SonetPlayerLayout.CLASSIC)
     val playerButtonsStyle by rememberEnumPreference(
         key = PlayerButtonsStyleKey,
         defaultValue = PlayerButtonsStyle.DEFAULT,
     )
 
     // Flat follows the system theme; the artwork styles are always dark.
-    val useDarkTheme = playerBackground != PlayerBackgroundStyle.DEFAULT || isSystemInDarkTheme()
+    val useDarkTheme = playerBackground != PlayerBackgroundStyle.DEFAULT || MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     val shouldUseDarkButtonColors =
         remember(playerBackground, useDarkTheme) {
@@ -283,7 +289,7 @@ fun BottomSheetPlayer(
     val isKeepScreenOn by rememberPreference(KeepScreenOn, false)
     val keepScreenOn = isPlaying && isKeepScreenOn
 
-    DisposableEffect(playerBackground, state.isExpanded, useDarkTheme, keepScreenOn, isFullScreen, hideStatusBarOnFullscreen) {
+    DisposableEffect(playerBackground, state.isExpanded, useDarkTheme, showInlineLyrics, keepScreenOn, isFullScreen, hideStatusBarOnFullscreen) {
         val window = (context as? android.app.Activity)?.window
         if (window != null && state.isExpanded) {
             val insetsController = WindowCompat.getInsetsController(window, window.decorView)
@@ -294,7 +300,7 @@ fun BottomSheetPlayer(
                 }
 
                 PlayerBackgroundStyle.DEFAULT -> {
-                    insetsController.isAppearanceLightStatusBars = !useDarkTheme
+                    insetsController.isAppearanceLightStatusBars = !useDarkTheme && !showInlineLyrics
                 }
             }
 
@@ -343,7 +349,17 @@ fun BottomSheetPlayer(
     }
     val artworkTones by rememberArtworkTones(mediaMetadata?.thumbnailUrl)
     val artworkColor = artworkTones.surface
-    val playbackAccent = remember(artworkTones.accent) { readableArtworkAccent(artworkTones.accent) }
+    val dynamicArtworkAccent by rememberPreference(DynamicThemeKey, true)
+    val selectedAccent by rememberPreference(SelectedThemeColorKey, DefaultThemeColor.toArgb())
+    val useArtworkAccent = dynamicArtworkAccent && selectedAccent == DefaultThemeColor.toArgb()
+    val themeAccent = MaterialTheme.colorScheme.primary
+    val playbackAccent by animateColorAsState(
+        targetValue = if (useArtworkAccent && !mediaMetadata?.thumbnailUrl.isNullOrBlank())
+            remember(artworkTones.accent) { readableArtworkAccent(artworkTones.accent) }
+        else themeAccent,
+        animationSpec = tween(250),
+        label = "sonetPlaybackAccent",
+    )
     // Darkened cover tone shared by the gradient background and the queue,
     // so the two sheets never cut against each other.
     val artworkDarkTone = artworkColor.copy(
@@ -354,10 +370,10 @@ fun BottomSheetPlayer(
     // Text/icon color that stays legible on the effective player background:
     // flat uses the theme, pure black is always white, artwork styles pick
     // black or white from the darkened cover luminance.
-    val playerContentColor: Color = when (playerBackground) {
-        PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.onSurface
-        PlayerBackgroundStyle.PURE_BLACK -> Color.White
-        else -> onArtworkColor(artworkDarkTone)
+    val playerContentColor = when {
+        showInlineLyrics || playerBackground == PlayerBackgroundStyle.PURE_BLACK -> Color.White
+        playerBackground == PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.onSurface
+        else -> Color.White
     }
     val queueBackgroundColor: Color = when (playerBackground) {
         PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.surface
@@ -763,9 +779,6 @@ fun BottomSheetPlayer(
 
 
     val lyricsMix = animateFloatAsState(if (showInlineLyrics) 1f else 0f, tween(320), label = "lyricsPaletteBlend")
-    val lyricsBackdropActive by remember(state, showInlineLyrics) {
-        derivedStateOf { state.progress > 0f && (showInlineLyrics || lyricsMix.value > 0f) }
-    }
     val artworkPlacement = remember { PlayerArtworkPlacement() }
     var hasShownLyrics by remember { mutableStateOf(false) }
     LaunchedEffect(showInlineLyrics) { if (showInlineLyrics) hasShownLyrics = true }
@@ -783,18 +796,19 @@ fun BottomSheetPlayer(
         retainExpandedContent = hasShownLyrics || showInlineLyrics || videoModeActive,
         modifier = modifier,
         background = {
-            // One seamless background for the ENTIRE expanded sheet. Painting
-            // the image here (instead of inside Thumbnail) lets it begin behind
-            // the status bar and now-playing header with no horizontal seam.
             Box(
-                modifier = Modifier.fillMaxSize().onGloballyPositioned(artworkPlacement::placeContainer).then(
+                modifier = Modifier.fillMaxSize().then(
                     when (playerBackground) {
                         PlayerBackgroundStyle.PURE_BLACK -> Modifier.background(Color.Black)
                         PlayerBackgroundStyle.DEFAULT -> Modifier.background(MaterialTheme.colorScheme.surface)
                         else -> Modifier.background(
                             Brush.verticalGradient(
                                 0f to artworkDarkTone,
-                                0.62f to artworkDarkTone,
+                                (when (layout) {
+                                    SonetPlayerLayout.CLASSIC -> 0.40f
+                                    SonetPlayerLayout.IMMERSIVE -> 0.58f
+                                    SonetPlayerLayout.ESSENTIAL -> 0.25f
+                                }) to artworkDarkTone,
                                 1f to Color.Black,
                             ),
                         )
@@ -825,21 +839,10 @@ fun BottomSheetPlayer(
                         onRetry = { videoAttempt++ },
                     )
                 }
-                SonetLyricsBackdrop(
-                    artwork = mediaMetadata?.thumbnailUrl,
-                    active = lyricsBackdropActive,
-                    modifier = Modifier.matchParentSize().graphicsLayer { alpha = lyricsMix.value },
-                )
-                if (
-                    !mediaMetadata?.thumbnailUrl.isNullOrBlank() &&
-                    LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
-                ) {
-                    PlayerArtwork(
-                        url = mediaMetadata?.thumbnailUrl,
-                        placeholder = instantArtworkPainter,
-                        mix = lyricsMix,
-                        placement = artworkPlacement,
-                        visibleInCoverMode = !videoModeActive && !hidePlayerThumbnail,
+                if (playerBackground == PlayerBackgroundStyle.BLUR || playerBackground == PlayerBackgroundStyle.GRADIENT) {
+                    SonetLyricsBackdrop(
+                        artwork = mediaMetadata?.thumbnailUrl,
+                        modifier = Modifier.matchParentSize().graphicsLayer { alpha = lyricsMix.value },
                     )
                 }
             }
@@ -862,144 +865,44 @@ fun BottomSheetPlayer(
             )
         },
     ) {
+        val favoriteContent: @Composable (Modifier) -> Unit = { buttonModifier ->
+            val favorite = if (currentSong?.song?.isEpisode == true) currentSong?.song?.inLibrary != null else currentSong?.song?.liked == true
+            val favoritePulse = remember { Animatable(1f) }
+            val favoriteRotation = remember { Animatable(0f) }
+            val feedback = LocalHapticFeedback.current
+            val favoriteScope = rememberCoroutineScope()
+            val toggleFavorite = {
+                playerConnection.toggleLike()
+                feedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                favoriteScope.launch {
+                    favoritePulse.snapTo(0.82f)
+                    favoritePulse.animateTo(1f, spring(dampingRatio = .38f, stiffness = Spring.StiffnessMedium))
+                }
+                favoriteScope.launch {
+                    favoriteRotation.snapTo(-12f)
+                    favoriteRotation.animateTo(0f, spring(dampingRatio = .35f))
+                }
+                Unit
+            }
+            PlayerIconButton(
+                if (favorite) R.drawable.favorite else R.drawable.favorite_border,
+                stringResource(R.string.liked),
+                onClick = { toggleFavorite() },
+                modifier = buttonModifier.graphicsLayer {
+                    scaleX = favoritePulse.value; scaleY = favoritePulse.value
+                    rotationZ = favoriteRotation.value
+                }.semantics { selected = favorite },
+                contentColor = if (favorite) playbackAccent else playerContentColor,
+            )
+        }
         val metadataContent: @Composable (MediaMetadata) -> Unit = { mediaMetadata ->
-            // Nothing in the title row animates between cover and lyrics
-            // mode: the slot snaps to its place instead of sliding, so the
-            // title never drifts sideways. A global bounds animation here
-            // also chased the parent's fullscreen resize, delaying the title
-            // and separating it from its cover, slider and buttons.
             val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
             val showLyricsCover = showInlineLyrics && !isLandscape && !mediaMetadata.thumbnailUrl.isNullOrBlank()
             val coverSize = if (LocalConfiguration.current.screenWidthDp < 360) 34.dp else 44.dp
-            // The title and artists are centered on the full screen width.
-            // A spacer the same width as the action buttons balances them
-            // on the left, so the text does not shift towards the right.
-            // With inline lyrics there are three buttons (144 dp) plus the
-            // cover slot (52 dp): balancing them would leave ~40 dp for
-            // the text on a phone, so the title collapsed to one letter
-            // ("Not Allowed" showed as "N", "TV Girl" as "..."). In lyrics
-            // mode there is no balancing spacer; the text is centered in
-            // the space between the left edge and the buttons instead.
-            // The spacer swaps instantly: animating it slid the title
-            // sideways while switching modes.
-            val actionsWidth = if (showInlineLyrics) 0.dp else 96.dp
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Spacer(Modifier.width(actionsWidth))
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    // Title + artists, shared by both modes; the caller
-                    // picks the width.
-                    val titleColumn: @Composable (Modifier) -> Unit = { columnModifier ->
-                        Column(columnModifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            mediaMetadata.title,
-                            style = if (showInlineLyrics) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
-                            color = playerContentColor,
-                            fontWeight = FontWeight.Medium,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }
-                                .testTag("sonet_player_title").combinedClickable(
-                                onClick = {
-                                    val album = mediaMetadata.album?.id ?: currentSong?.album?.id ?: currentSong?.song?.albumId
-                                    if (album != null) {
-                                        navController.navigate("album/$album")
-                                        state.collapseSoft()
-                                    }
-                                },
-                                onLongClick = {
-                                    clipboardManager.setPrimaryClip(ClipData.newPlainText(copiedTitleStr, mediaMetadata.title))
-                                    Toast.makeText(context, copiedTitleStr, Toast.LENGTH_SHORT).show()
-                                },
-                            ),
-                        )
-                        // Centered as a group; still scrollable when the
-                        // artist list is wider than the available width.
-                        BoxWithConstraints(
-                            Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Row(Modifier.widthIn(max = maxWidth).horizontalScroll(rememberScrollState())) {
-                                if (mediaMetadata.explicit) MIcon.Explicit()
-                                mediaMetadata.artists.forEachIndexed { index, artist ->
-                                    Text(
-                                        artist.name + if (index < mediaMetadata.artists.lastIndex) ", " else "",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = playerContentColor.copy(alpha = 0.75f),
-                                        modifier = Modifier.combinedClickable(
-                                            onClick = {
-                                                artist.id?.takeIf { it.isNotBlank() }?.let {
-                                                    navController.navigate("artist/$it")
-                                                    state.collapseSoft()
-                                                }
-                                            },
-                                            onLongClick = {
-                                                clipboardManager.setPrimaryClip(ClipData.newPlainText(copiedArtistStr, artist.name))
-                                                Toast.makeText(context, copiedArtistStr, Toast.LENGTH_SHORT).show()
-                                            },
-                                        ),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    }
-                    if (showLyricsCover) {
-                        // Cover + title centered as one group, so the
-                        // thumbnail sits next to the title instead of
-                        // pinned to the far left edge while the title
-                        // is centered.
-                        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            // Plain local: maxWidth cannot be read inside
-                            // the Row below, where RowScope hides the
-                            // BoxWithConstraintsScope receiver.
-                            val lyricsRowWidth = maxWidth
-                            Row(Modifier.widthIn(max = lyricsRowWidth), verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    Modifier.size(coverSize)
-                                        .onGloballyPositioned(artworkPlacement::placeTarget),
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                titleColumn(Modifier.widthIn(max = lyricsRowWidth - coverSize - 8.dp))
-                            }
-                        }
-                    } else {
-                        titleColumn(Modifier.fillMaxWidth())
-                    }
-                }
-                val favorite = if (currentSong?.song?.isEpisode == true) currentSong?.song?.inLibrary != null else currentSong?.song?.liked == true
-                val favoritePulse = remember { Animatable(1f) }
-                val favoriteRotation = remember { Animatable(0f) }
-                val feedback = LocalHapticFeedback.current
-                val favoriteScope = rememberCoroutineScope()
-                val toggleFavorite = {
-                    playerConnection.toggleLike()
-                    feedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    favoriteScope.launch {
-                        favoritePulse.snapTo(0.82f)
-                        favoritePulse.animateTo(1f, spring(dampingRatio = .38f, stiffness = Spring.StiffnessMedium))
-                    }
-                    favoriteScope.launch {
-                        favoriteRotation.snapTo(-12f)
-                        favoriteRotation.animateTo(0f, spring(dampingRatio = .35f))
-                    }
-                    Unit
-                }
-                // The favorite button always likes the song. In lyrics mode a
-                // separate fullscreen button appears next to it instead of
-                // hijacking the heart.
-                PlayerIconButton(
-                    if (favorite) R.drawable.favorite else R.drawable.favorite_border,
-                    stringResource(R.string.liked),
-                    onClick = { toggleFavorite() },
-                    modifier = Modifier.graphicsLayer {
-                        scaleX = favoritePulse.value; scaleY = favoritePulse.value
-                        rotationZ = favoriteRotation.value
-                    }.semantics { selected = favorite },
-                    contentColor = playerContentColor,
-                )
                 if (showInlineLyrics) {
                     PlayerIconButton(
                         R.drawable.fullscreen,
@@ -1008,6 +911,72 @@ fun BottomSheetPlayer(
                         modifier = Modifier.semantics { selected = isFullScreen },
                         contentColor = playerContentColor,
                     )
+                } else {
+                    favoriteContent(Modifier)
+                }
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // The center slot balances the two side buttons and wraps cover and text as a group.
+                    if (showLyricsCover) {
+                        Box(Modifier.size(coverSize).onGloballyPositioned(artworkPlacement::placeTarget))
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f, fill = false),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            mediaMetadata.title,
+                            style = if (showInlineLyrics) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                            color = playerContentColor,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.then(if (showLyricsCover) Modifier else Modifier.fillMaxWidth())
+                                .semantics { testTagsAsResourceId = true }.testTag("sonet_player_title").combinedClickable(
+                                    onClick = {
+                                        val album = mediaMetadata.album?.id ?: currentSong?.album?.id ?: currentSong?.song?.albumId
+                                        if (album != null) {
+                                            navController.navigate("album/$album")
+                                            state.collapseSoft()
+                                        }
+                                    },
+                                    onLongClick = {
+                                        clipboardManager.setPrimaryClip(ClipData.newPlainText(copiedTitleStr, mediaMetadata.title))
+                                        Toast.makeText(context, copiedTitleStr, Toast.LENGTH_SHORT).show()
+                                    },
+                                ),
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (mediaMetadata.explicit) MIcon.Explicit()
+                            mediaMetadata.artists.forEachIndexed { index, artist ->
+                                Text(
+                                    artist.name + if (index < mediaMetadata.artists.lastIndex) ", " else "",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = playerContentColor.copy(alpha = 0.75f),
+                                    modifier = Modifier.combinedClickable(
+                                        onClick = {
+                                            artist.id?.takeIf { it.isNotBlank() }?.let {
+                                                navController.navigate("artist/$it")
+                                                state.collapseSoft()
+                                            }
+                                        },
+                                        onLongClick = {
+                                            clipboardManager.setPrimaryClip(ClipData.newPlainText(copiedArtistStr, artist.name))
+                                            Toast.makeText(context, copiedArtistStr, Toast.LENGTH_SHORT).show()
+                                        },
+                                    ),
+                                )
+                            }
+                        }
+                    }
                 }
                 if (showInlineLyrics) {
                     val lyrics by playerConnection.currentLyrics.collectAsStateWithLifecycle(initialValue = null)
@@ -1021,7 +990,7 @@ fun BottomSheetPlayer(
                                 },
                             )
                         }
-                    })
+                    }, contentColor = playerContentColor)
                 } else PlayerMoreMenuButton(mediaMetadata, state, playerContentColor)
             }
         }
@@ -1036,7 +1005,8 @@ fun BottomSheetPlayer(
                 (sliderPosition ?: position).toFloat().coerceIn(sliderRange)
             } else 0f
             val sliderColors = PlayerSliderColors.getSliderColors(playbackAccent, playerBackground, useDarkTheme)
-            val sliderModifier = Modifier.padding(horizontal = PlayerHorizontalPadding).heightIn(min = 48.dp)
+            val sliderStart = PlayerHorizontalPadding + if (showInlineLyrics) 48.dp else 0.dp
+            val sliderModifier = Modifier.padding(start = sliderStart, end = PlayerHorizontalPadding).heightIn(min = 48.dp)
             val previewSeek: (Float) -> Unit = {
                 if (canSeek) sliderPosition = it.toLong().coerceIn(0L, duration)
             }
@@ -1055,93 +1025,95 @@ fun BottomSheetPlayer(
                 }
             }
 
-            key(mediaMetadata.id, isCasting, canSeek, sliderStyle) {
-                when (sliderStyle) {
-                    SliderStyle.DEFAULT, SliderStyle.SLIM -> {
-                        val sliderState = remember(sliderRange) {
-                            SliderState(value = sliderValue, trackRange = sliderRange)
-                        }
-                        sliderState.value = sliderValue
-                        val slim = sliderStyle == SliderStyle.SLIM
-                        val scrubSize by animateDpAsState(
-                            if (!slim && sliderPosition != null) 18.dp else 12.dp,
-                            tween(140), label = "scrubThumb",
-                        )
-                        val scrubTrackHeight by animateDpAsState(
-                            if (slim) 4.dp else if (sliderPosition != null) 8.dp else 6.dp,
-                            tween(140), label = "scrubTrack",
-                        )
-                        Slider(
-                            state = sliderState,
-                            onValueChange = previewSeek,
-                            onValueChangeFinished = finishSeek,
-                            enabled = canSeek,
-                            thumb = {
-                                Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
-                                    Box(
-                                        Modifier.size(scrubSize).shadow(4.dp, CircleShape)
-                                            .background(playerContentColor, CircleShape),
+            Box(Modifier.fillMaxWidth()) {
+                key(mediaMetadata.id, isCasting, canSeek, sliderStyle) {
+                    when (sliderStyle) {
+                        SliderStyle.DEFAULT, SliderStyle.SLIM -> {
+                            val sliderState = remember(sliderRange) {
+                                SliderState(value = sliderValue, trackRange = sliderRange)
+                            }
+                            sliderState.value = sliderValue
+                            val slim = sliderStyle == SliderStyle.SLIM
+                            val scrubSize by animateDpAsState(
+                                if (!slim && sliderPosition != null) 16.dp else 10.dp,
+                                tween(140), label = "scrubThumb",
+                            )
+                            val scrubTrackHeight by animateDpAsState(
+                                if (!slim && sliderPosition != null) 7.dp else 4.dp,
+                                tween(140), label = "scrubTrack",
+                            )
+                            Slider(
+                                state = sliderState,
+                                onValueChange = previewSeek,
+                                onValueChangeFinished = finishSeek,
+                                enabled = canSeek,
+                                thumb = {
+                                    Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                                        Box(
+                                            Modifier.size(scrubSize).shadow(4.dp, CircleShape)
+                                                .background(playerContentColor, CircleShape),
+                                        )
+                                    }
+                                },
+                                track = { sliderState ->
+                                    PlayerSliderTrack(
+                                        sliderState = sliderState,
+                                        colors = sliderColors,
+                                        trackHeight = scrubTrackHeight,
+                                        accentColor = if (slim) null else playbackAccent,
+                                        bufferedFraction = if (!slim && canSeek && !isCasting) {
+                                            playerConnection.player.bufferedPosition.toFloat() / duration
+                                        } else 0f,
                                     )
-                                }
-                            },
-                            track = { sliderState ->
-                                PlayerSliderTrack(
-                                    sliderState = sliderState,
-                                    colors = sliderColors,
-                                    trackHeight = scrubTrackHeight,
-                                    accentColor = if (slim) null else playbackAccent,
-                                    bufferedFraction = if (!slim && canSeek && !isCasting) {
-                                        playerConnection.player.bufferedPosition.toFloat() / duration
-                                    } else 0f,
-                                )
-                            },
-                            colors = sliderColors,
-                            modifier = sliderModifier,
-                        )
-                    }
-
-                    SliderStyle.WAVY -> {
-                        if (squigglySlider) {
-                            SquigglySlider(
-                                value = sliderValue,
-                                valueRange = sliderRange,
-                                onValueChange = previewSeek,
-                                onValueChangeFinished = finishSeek,
-                                onValueChangeCancelled = { sliderPosition = null },
-                                enabled = canSeek,
-                                modifier = sliderModifier,
+                                },
                                 colors = sliderColors,
-                                isPlaying = effectiveIsPlaying,
-                            )
-                        } else {
-                            WavySlider(
-                                value = sliderValue,
-                                valueRange = sliderRange,
-                                onValueChange = previewSeek,
-                                onValueChangeFinished = finishSeek,
-                                onValueChangeCancelled = { sliderPosition = null },
-                                enabled = canSeek,
                                 modifier = sliderModifier,
-                                colors = sliderColors,
-                                isPlaying = effectiveIsPlaying,
                             )
                         }
+
+                        SliderStyle.WAVY -> {
+                            if (squigglySlider) {
+                                SquigglySlider(
+                                    value = sliderValue,
+                                    valueRange = sliderRange,
+                                    onValueChange = previewSeek,
+                                    onValueChangeFinished = finishSeek,
+                                    onValueChangeCancelled = { sliderPosition = null },
+                                    enabled = canSeek,
+                                    modifier = sliderModifier,
+                                    colors = sliderColors,
+                                    isPlaying = effectiveIsPlaying,
+                                )
+                            } else {
+                                WavySlider(
+                                    value = sliderValue,
+                                    valueRange = sliderRange,
+                                    onValueChange = previewSeek,
+                                    onValueChangeFinished = finishSeek,
+                                    onValueChangeCancelled = { sliderPosition = null },
+                                    enabled = canSeek,
+                                    modifier = sliderModifier,
+                                    colors = sliderColors,
+                                    isPlaying = effectiveIsPlaying,
+                                )
+                            }
+                        }
                     }
+                }
+                if (showInlineLyrics) {
+                    favoriteContent(Modifier.align(Alignment.CenterStart).padding(start = PlayerHorizontalPadding))
                 }
             }
 
             Spacer(Modifier.height(4.dp))
 
             Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = PlayerHorizontalPadding + 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = sliderStart + 4.dp, end = PlayerHorizontalPadding + 4.dp),
             ) {
                 Text(
                     text = makeTimeString(sliderPosition ?: position),
+                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelMedium,
                     fontFamily = FontFamily.Monospace,
                     color = playerContentColor.copy(alpha = if (sliderPosition != null) 1f else 0.65f),
@@ -1151,6 +1123,8 @@ fun BottomSheetPlayer(
 
                 Text(
                     text = if (duration != C.TIME_UNSET) makeTimeString(duration) else "",
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.End,
                     style = MaterialTheme.typography.labelMedium,
                     fontFamily = FontFamily.Monospace,
                     color = playerContentColor.copy(alpha = 0.65f),
@@ -1165,9 +1139,9 @@ fun BottomSheetPlayer(
                 exit = fadeOut(tween(240)) + shrinkVertically(tween(320)),
             ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
                         .semantics { testTagsAsResourceId = true }.testTag("sonet_player_transport")
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -1175,9 +1149,10 @@ fun BottomSheetPlayer(
                     PlayerIconButton(R.drawable.shuffle, stringResource(R.string.shuffle),
                         onClick = { playerConnection.player.shuffleModeEnabled = !shuffleEnabled },
                         enabled = !isListenTogetherGuest,
-                        modifier = Modifier.alpha(if (shuffleEnabled) 1f else .45f).semantics { selected = shuffleEnabled })
+                        modifier = Modifier.alpha(if (shuffleEnabled) 1f else .45f).semantics { selected = shuffleEnabled },
+                        contentColor = playerContentColor)
                     PlayerIconButton(R.drawable.skip_previous, stringResource(R.string.onyx_previous_track), playerConnection::seekToPrevious,
-                        enabled = canSkipPrevious && !isListenTogetherGuest)
+                        enabled = canSkipPrevious && !isListenTogetherGuest, contentColor = playerContentColor)
                     PlayerIconButton(
                         if (isListenTogetherGuest) {
                             if (isMuted) R.drawable.volume_off else R.drawable.volume_up
@@ -1195,11 +1170,12 @@ fun BottomSheetPlayer(
                                 playerConnection.player.playWhenReady = true
                             } else playerConnection.togglePlayPause()
                         },
-                        modifier = Modifier.size(52.dp).focusRequester(focusRequester), emphasized = true,
-                        containerColor = playbackAccent, contentColor = onArtworkColor(playbackAccent),
+                        modifier = Modifier.size(64.dp).focusRequester(focusRequester),
+                        iconSize = 34.dp,
+                        contentColor = playerContentColor,
                     )
                     PlayerIconButton(R.drawable.skip_next, stringResource(R.string.onyx_next_track), playerConnection::seekToNext,
-                        enabled = canSkipNext && !isListenTogetherGuest)
+                        enabled = canSkipNext && !isListenTogetherGuest, contentColor = playerContentColor)
                     if (LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE)
                     PlayerIconButton(if (repeatMode == Player.REPEAT_MODE_ONE) R.drawable.repeat_one else R.drawable.repeat,
                         stringResource(when (repeatMode) {
@@ -1208,7 +1184,8 @@ fun BottomSheetPlayer(
                             else -> R.string.repeat_mode_off
                         }), onClick = { playerConnection.player.toggleRepeatMode() }, enabled = !isListenTogetherGuest,
                         modifier = Modifier.alpha(if (repeatMode == Player.REPEAT_MODE_OFF) .45f else 1f)
-                            .semantics { selected = repeatMode != Player.REPEAT_MODE_OFF })
+                            .semantics { selected = repeatMode != Player.REPEAT_MODE_OFF },
+                        contentColor = playerContentColor)
                 }
             }
             if (!isFullScreen && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
@@ -1355,6 +1332,17 @@ fun BottomSheetPlayer(
                                     .then(if (!showInlineLyrics) Modifier.clearAndSetSemantics { } else Modifier),
                             )
                         }
+                        mediaMetadata?.thumbnailUrl?.takeIf { it.isNotBlank() }?.let { artwork ->
+                            PlayerArtwork(
+                                url = artwork,
+                                placeholder = instantArtworkPainter,
+                                mix = lyricsMix,
+                                placement = artworkPlacement,
+                                layout = layout,
+                                visibleInCoverMode = !videoModeActive && !hidePlayerThumbnail,
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        }
                         if (!showInlineLyrics) {
                             if (videoSession != null) {
                                 if (immersiveVideo) {
@@ -1375,7 +1363,7 @@ fun BottomSheetPlayer(
                                     modifier = Modifier.nestedScroll(state.preUpPostDownNestedScrollConnection),
                                     isPlayerExpanded = isExpandedProvider,
                                     isListenTogetherGuest = isListenTogetherGuest,
-                                    fullBleedArtwork = true,
+                                    drawArtworkInPlayer = true,
                                 )
                             }
                         }
@@ -1609,5 +1597,6 @@ private fun PlayerIconButton(
     enabled: Boolean = true,
     containerColor: Color? = null,
     contentColor: Color? = null,
+    iconSize: Dp = if (emphasized) 28.dp else 22.dp,
 ) = LiquidIconButton(icon, description, onClick, modifier, emphasized, enabled,
-    containerColor, contentColor, plain = true)
+    containerColor, contentColor, plain = true, iconSize = iconSize)

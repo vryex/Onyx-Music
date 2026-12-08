@@ -77,7 +77,7 @@ fun NavigationTitle(
                 text = title,
                 style = MaterialTheme.typography.headlineSmall,
                 letterSpacing = (-0.3).sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
                 overflow = TextOverflow.Ellipsis,
                 maxLines = 2,

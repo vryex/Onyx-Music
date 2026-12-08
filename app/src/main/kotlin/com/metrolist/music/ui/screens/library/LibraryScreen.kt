@@ -57,6 +57,7 @@ fun LibraryScreen() {
                 filterContent = filterContent,
                 viewType = libraryViewType,
                 onViewTypeChange = { libraryViewType = it },
+                onBrowseCategory = { filterType = it },
             )
             LibraryFilter.PLAYLISTS -> LibraryPlaylistsScreen(
                 navController = navController,

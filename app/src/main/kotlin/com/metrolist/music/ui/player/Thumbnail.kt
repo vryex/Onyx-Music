@@ -198,7 +198,7 @@ fun Thumbnail(
     isPlayerExpanded: () -> Boolean = { true },
     isLandscape: Boolean = false,
     isListenTogetherGuest: Boolean = false,
-    fullBleedArtwork: Boolean = false,
+    drawArtworkInPlayer: Boolean = false,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val context = LocalContext.current
@@ -385,7 +385,7 @@ fun Thumbnail(
                                 isListenTogetherGuest = isListenTogetherGuest,
                                 currentMediaId = mediaMetadata?.id,
                                 currentMediaThumbnail = mediaMetadata?.thumbnailUrl,
-                                fullBleedArtwork = fullBleedArtwork,
+                                drawArtworkInPlayer = drawArtworkInPlayer,
                             )
                         }
                     }
@@ -393,7 +393,7 @@ fun Thumbnail(
             }
         }
 
-        if (!isLandscape && !fullBleedArtwork && !queueTitle.isNullOrBlank()) {
+        if (!isLandscape && !drawArtworkInPlayer && !queueTitle.isNullOrBlank()) {
             Text(
                 text = queueTitle.orEmpty(),
                 style = MaterialTheme.typography.labelSmall,
@@ -494,7 +494,7 @@ private fun ThumbnailItem(
     isListenTogetherGuest: Boolean = false,
     currentMediaId: String? = null,
     currentMediaThumbnail: String? = null,
-    fullBleedArtwork: Boolean = false,
+    drawArtworkInPlayer: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val incrementalSeekSkipEnabled by rememberPreference(SeekExtraSeconds, defaultValue = false)
@@ -512,7 +512,7 @@ private fun ThumbnailItem(
                         .fillMaxSize()
                 }
             )
-            .padding(horizontal = if (fullBleedArtwork) 0.dp else PlayerHorizontalPadding)
+            .padding(horizontal = if (drawArtworkInPlayer) 0.dp else PlayerHorizontalPadding)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onDoubleTap = { offset ->
@@ -546,9 +546,8 @@ private fun ThumbnailItem(
             },
         contentAlignment = Alignment.Center
     ) {
-        // The full-bleed artwork is painted in the PLAYER BACKGROUND, so it
-        // continues behind the toolbar instead of being cut off below it.
-        if (!fullBleedArtwork) Box(
+        // The portrait player draws the animated cover behind this gesture surface.
+        if (!drawArtworkInPlayer) Box(
             modifier = Modifier.size(dimensions.thumbnailSize).clip(RoundedCornerShape(dimensions.cornerRadius))
         ) {
             if (hidePlayerThumbnail) {
@@ -566,7 +565,7 @@ private fun ThumbnailItem(
                 )
             }
 
-            // The cast control lives in the header in portrait/full-bleed mode.
+            // The cast control lives in the header when the player owns the cover.
             // Preserve the old button placement only for landscape/legacy thumbnail.
             CastButton(
                 modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),

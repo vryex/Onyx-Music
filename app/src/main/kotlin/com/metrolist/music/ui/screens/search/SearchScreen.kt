@@ -190,17 +190,17 @@ fun SearchScreen(
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    LiquidIconButton(R.drawable.arrow_back, stringResource(R.string.dismiss),
-                        { navController.navigateUp() }, plain = true)
-                    Text(stringResource(R.string.search), Modifier.weight(1f),
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Medium),
-                        textAlign = TextAlign.Center)
+                    Text(
+                        stringResource(R.string.search), Modifier.weight(1f),
+                        style = MaterialTheme.typography.headlineLarge,
+                    )
                     LiquidIconButton(R.drawable.mic, stringResource(R.string.recognize_music),
                         { navController.navigate("recognition") }, plain = true)
+                    LiquidIconButton(R.drawable.close, stringResource(R.string.dismiss),
+                        { navController.navigateUp() }, plain = true)
                 }
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(painterResource(R.drawable.search), null, Modifier.size(20.dp),
@@ -233,23 +233,18 @@ fun SearchScreen(
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SearchScopeButton("YouTube Music", R.drawable.language,
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer).padding(3.dp),
+                ) {
+                    SearchScopeButton(stringResource(R.string.onyx_search_online),
                         searchSource == SearchSource.ONLINE, { searchSource = SearchSource.ONLINE }, Modifier.weight(1f))
-                    SearchScopeButton(stringResource(R.string.search_library), R.drawable.library_music,
+                    SearchScopeButton(stringResource(R.string.filter_library),
                         searchSource == SearchSource.LOCAL, { searchSource = SearchSource.LOCAL }, Modifier.weight(1f))
                 }
-                if (query.text.isEmpty()) {
-                    Row(Modifier.fillMaxWidth().onyxGlass(RoundedCornerShape(24.dp))
-                        .clickable(role = Role.Button) { navController.navigate("mood_and_genres") }
-                        .padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(painterResource(R.drawable.discover_tune), null, Modifier.size(24.dp),
-                            tint = MaterialTheme.colorScheme.primary)
-                        Text(stringResource(R.string.mood_and_genres), Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium)
-                        Icon(painterResource(R.drawable.arrow_forward), null, Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (query.text.isBlank() && searchSource == SearchSource.LOCAL) {
+                    androidx.compose.material3.TextButton(onClick = { navController.navigate("mood_and_genres") }) {
+                        Text(stringResource(R.string.mood_and_genres))
                     }
                 }
             }
@@ -323,16 +318,20 @@ fun SearchScreen(
 }
 
 @Composable
-private fun SearchScopeButton(title: String, icon: Int, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    Row(modifier.clip(RoundedCornerShape(50.dp))
-        .background(if (selected) Color.White else Color(0xFF2A2A2A))
-        .border(0.75.dp, if (selected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50.dp))
-        .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-        .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(painterResource(icon), null, Modifier.size(18.dp),
-            tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+private fun SearchScopeButton(title: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.clip(RoundedCornerShape(10.dp))
+            .background(if (selected) colors.primary else Color.Transparent)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+    ) {
+        Text(
+            title, style = MaterialTheme.typography.labelLarge, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            color = if (selected) colors.onPrimary else colors.onSurface,
+        )
     }
 }

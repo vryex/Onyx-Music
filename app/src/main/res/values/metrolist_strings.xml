@@ -1110,4 +1110,21 @@
     <string name="youtube_import_rejected">YouTube rejected the request. Your pending songs have been preserved.</string>
     <string name="youtube_import_rate_limit">YouTube is limiting requests. Wait a few minutes, then retry your pending songs.</string>
     <string name="youtube_page_connection_error">Could not load this YouTube page.</string>
+    <string name="sonet_studio">Sonet Studio</string>
+    <string name="sonet_studio_layout">Player layout</string>
+    <string name="sonet_studio_classic">Classic</string>
+    <string name="sonet_studio_immersive">Immersive</string>
+    <string name="sonet_studio_essential">Essential</string>
+    <string name="sonet_studio_glass">Liquid Glass intensity</string>
+    <string name="sonet_studio_refraction">Glass refraction</string>
+    <string name="sonet_studio_elastic">Elastic animations</string>
+    <string name="sonet_studio_dynamic_colors">Artwork accents</string>
+    <string name="sonet_studio_dynamic_background">Artwork background</string>
+    <string name="sonet_studio_amoled">AMOLED black</string>
+    <string name="sonet_studio_lyrics_blur">Inactive lyrics blur</string>
+    <string name="sonet_studio_lyrics_size">Lyrics text size</string>
+    <string name="sonet_studio_reset">Restore appearance defaults</string>
+    <string name="sonet_studio_preview">Player preview</string>
+    <string name="sonet_studio_preview_active">After the lights go out</string>
+    <string name="sonet_studio_preview_inactive">The melody remains</string>
 </resources>

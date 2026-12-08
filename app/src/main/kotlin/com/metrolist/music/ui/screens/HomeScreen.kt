@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -78,6 +79,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -1294,13 +1296,14 @@ fun HomeScreen(
                         }
                     }
                 }
+                if (selectedChip == null) item(key = "sonet_home_title") {
+                    Text(
+                        text = stringResource(R.string.home),
+                        style = MaterialTheme.typography.headlineLarge,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                }
                 if (selectedChip == null && recentlyHeard.isNotEmpty()) {
-                    item(key = "sonet_recently_heard_heading") {
-                        NavigationTitle(
-                            title = stringResource(R.string.sonet_recently_heard),
-                            onClick = { navController.navigate("history") },
-                        )
-                    }
                     item(key = "sonet_recently_heard_carousel") {
                         val songs = recentlyHeard
                         val sourceTitle = stringResource(R.string.sonet_recently_heard)
@@ -1328,6 +1331,58 @@ fun HomeScreen(
                                 onExplore = playSong,
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                        }
+                    }
+                    item(key = "sonet_recently_heard_heading") {
+                        NavigationTitle(
+                            title = stringResource(R.string.sonet_recently_heard),
+                            onClick = { navController.navigate("history") },
+                        )
+                    }
+                    item(key = "sonet_recently_heard_covers") {
+                        val sourceTitle = stringResource(R.string.sonet_recently_heard)
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(recentlyHeard.take(8), key = { it.id }) { entry ->
+                                val index = recentlyHeard.indexOfFirst { it.id == entry.id }
+                                Column(
+                                    modifier = Modifier.width(116.dp).clip(RoundedCornerShape(10.dp))
+                                        .clickable(enabled = !isListenTogetherGuest) {
+                                            playerConnection.playQueue(
+                                                ListQueue(
+                                                    title = sourceTitle,
+                                                    items = recentlyHeard.map { it.toMediaItem() },
+                                                    startIndex = index,
+                                                ),
+                                                source = sourceTitle,
+                                            )
+                                        },
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    AsyncImage(
+                                        model = entry.thumbnailUrl?.resize(348, 348),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(116.dp).clip(RoundedCornerShape(10.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                                    )
+                                    Text(
+                                        entry.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        entry.orderedArtists.joinToString { it.name },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
                     }
                 } else if (selectedChip == null) {

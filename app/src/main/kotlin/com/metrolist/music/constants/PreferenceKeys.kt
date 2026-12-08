@@ -18,6 +18,14 @@ val EnableLandscapeScalingKey = booleanPreferencesKey("enableLandscapeScaling")
 val DynamicThemeKey = booleanPreferencesKey("dynamicTheme")
 val SelectedThemeColorKey = intPreferencesKey("selectedThemeColor")
 val DarkModeKey = stringPreferencesKey("darkMode")
+val SonetGlassIntensityKey = intPreferencesKey("sonetGlassIntensity")
+val SonetRefractionKey = booleanPreferencesKey("sonetRefraction")
+val SonetElasticMotionKey = booleanPreferencesKey("sonetElasticMotion")
+val SonetPlayerLayoutKey = stringPreferencesKey("sonetPlayerLayout")
+val SonetLyricsBlurKey = floatPreferencesKey("sonetLyricsBlur")
+
+enum class SonetPlayerLayout { CLASSIC, IMMERSIVE, ESSENTIAL }
+
 val PureBlackKey = booleanPreferencesKey("pureBlack")
 /** Typeface for song lyrics only, never app navigation or UI. Keep the key for existing selections. */
 val SonetLyricsFontKey = stringPreferencesKey("sonetFont")
@@ -489,6 +497,7 @@ enum class LyricsAnimationStyle {
     APPLE,
 }
 
+const val DefaultLyricsTextSize = 28f
 val LyricsTextSizeKey = floatPreferencesKey("lyricsTextSize")
 val LyricsLineSpacingKey = floatPreferencesKey("lyricsLineSpacing")
 val RespectAgentPositioningKey = booleanPreferencesKey("respectAgentPositioning")

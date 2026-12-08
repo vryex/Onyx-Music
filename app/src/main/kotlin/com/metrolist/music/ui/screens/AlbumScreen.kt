@@ -80,6 +80,7 @@ import com.metrolist.music.LocalPlayerAwareWindowInsets
 import com.metrolist.music.ui.theme.CollectionHeaderTint
 import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
+import com.metrolist.music.ui.component.SonetCollectionPlayButton
 import com.metrolist.music.constants.HideExplicitKey
 import com.metrolist.music.constants.HideVideoSongsKey
 import com.metrolist.music.db.entities.Album
@@ -214,12 +215,7 @@ fun AlbumScreen(
                     Surface(
                         modifier =
                             Modifier
-                                .size(240.dp)
-                                .shadow(
-                                    elevation = 24.dp,
-                                    shape = RoundedCornerShape(24.dp),
-                                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
-                                ),
+                                .size(204.dp),
                         shape = RoundedCornerShape(24.dp),
                     ) {
                         AsyncImage(
@@ -235,8 +231,8 @@ fun AlbumScreen(
                     // Album Name
                     Text(
                         text = albumWithSongs.album.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -344,8 +340,8 @@ fun AlbumScreen(
                             }
                         }
 
-                        // Play Button - Larger primary circular button
-                        Surface(
+                        // Primary playback action
+                        SonetCollectionPlayButton(
                             onClick = {
                                 if (!isListenTogetherGuest) {
                                     playerConnection.service.getAutomix(playlistId)
@@ -354,22 +350,8 @@ fun AlbumScreen(
                                     )
                                 }
                             },
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = CircleShape,
-                            modifier = Modifier.size(72.dp),
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.fillMaxSize(),
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.play),
-                                    contentDescription = stringResource(R.string.play),
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(32.dp),
-                                )
-                            }
-                        }
+                            modifier = Modifier.weight(1f),
+                        )
 
                         // Menu Button - Smaller secondary button
                         Surface(

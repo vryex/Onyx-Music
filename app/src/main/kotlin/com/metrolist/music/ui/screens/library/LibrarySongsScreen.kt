@@ -329,6 +329,16 @@ fun LibrarySongsScreen(
             contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
         ) {
             item(
+                key = "sonet_library_songs_title",
+                contentType = CONTENT_TYPE_HEADER,
+            ) {
+                Text(
+                    text = stringResource(R.string.songs),
+                    style = MaterialTheme.typography.headlineLarge,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                )
+            }
+            item(
                 key = "filter",
                 contentType = CONTENT_TYPE_HEADER,
             ) {

@@ -5,6 +5,8 @@
 
 package com.metrolist.music.ui.component
 
+import androidx.compose.ui.draw.blur
+
 import android.graphics.BlurMaskFilter
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -127,6 +129,7 @@ private fun String.toGraphemeClusters(): List<String> {
 internal fun LyricsLine(
     index: Int,
     item: LyricsEntry,
+    inactiveBlur: Float,
     isSynced: Boolean,
     isActiveLine: Boolean,
     bgVisible: Boolean,
@@ -207,7 +210,10 @@ internal fun LyricsLine(
     }) {
         @Composable
         fun LyricContent() {
-            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = agentAlignment) {
+            val blur = if (isSynced && !isActiveLine && inactiveBlur > 0f)
+                Modifier.blur(inactiveBlur.coerceIn(0f, 3f).dp)
+            else Modifier
+            Column(modifier = Modifier.fillMaxWidth().then(blur), horizontalAlignment = agentAlignment) {
                 // Inactive lines must stay clearly readable, not fade to
                 // near-invisible: the next line was white at 0.15 alpha,
                 // unreadable over any cover. Muted grey, not dimmed away.
@@ -224,7 +230,7 @@ internal fun LyricsLine(
                 } else inactiveAlpha
                 
                 val animatedAlpha by animateFloatAsState(targetAlpha, tween(250), label = "lyricsLineAlpha")
-                val lineColor = Color.White.copy(alpha = if (item.isBackground) 0.35f else animatedAlpha * 0.75f)
+                val lineColor = Color.White.copy(alpha = if (item.isBackground) 0.35f else animatedAlpha)
                 
                 val romanizedTextState by item.romanizedTextFlow.collectAsStateWithLifecycle()
                 val isRomanizedAvailable = romanizedTextState != null

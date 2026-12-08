@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.metrolist.music.ui.theme.sonetDialogColor
 
 val LocalMenuState = compositionLocalOf { MenuState() }
 
@@ -77,6 +78,7 @@ fun AnimatedBottomSheet(
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
     contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.modalWindowInsets },
     properties: ModalBottomSheetProperties = ModalBottomSheetDefaults.properties,
+    glass: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var lastContent by remember { mutableStateOf(content) }
@@ -105,15 +107,23 @@ fun AnimatedBottomSheet(
         sheetState = sheetState,
         sheetMaxWidth = sheetMaxWidth,
         shape = shape,
-        containerColor = containerColor,
+        containerColor = if (glass) Color.Transparent else containerColor,
         contentColor = contentColor,
         tonalElevation = tonalElevation,
         scrimColor = scrimColor,
-        dragHandle = dragHandle,
+        dragHandle = if (glass) null else dragHandle,
         contentWindowInsets = contentWindowInsets,
         properties = properties,
-        content = lastContent,
-    )
+    ) {
+        if (glass) {
+            Column(Modifier.fillMaxWidth().clip(shape).background(sonetDialogColor(containerColor))) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.Center) { dragHandle?.invoke() }
+                lastContent()
+            }
+        } else {
+            lastContent()
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -135,6 +145,7 @@ fun BottomSheetMenu(
         sheetState = sheetState,
         containerColor = background,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        glass = true,
         dragHandle = {
             Box(
                 modifier = Modifier

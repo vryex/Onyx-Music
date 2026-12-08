@@ -270,13 +270,16 @@ fun Queue(
                     ).forEachIndexed { index, (icon, label, action) ->
                         TextButton(onClick = action,
                             enabled = index != 1 || !isListenTogetherGuest,
-                            modifier = Modifier.weight(1f).background(Color.White.copy(alpha = .08f), RoundedCornerShape(50)),
+                            modifier = Modifier.weight(1f),
                         ) {
                             Icon(painterResource(icon), label, Modifier.size(20.dp))
-                            if (index == 1 && timerLabel != null) {
-                                Spacer(Modifier.width(4.dp))
-                                Text(timerLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                            }
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                if (index == 1 && timerLabel != null) timerLabel else label,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -828,8 +831,8 @@ fun Queue(
                         .padding(horizontal = 12.dp),
             ) {
                 Text(
-                    text = queueTitle.orEmpty(),
-                    style = MaterialTheme.typography.titleMedium,
+                    text = stringResource(R.string.queue),
+                    style = MaterialTheme.typography.headlineSmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),

@@ -88,6 +88,7 @@ import com.metrolist.music.ui.theme.CollectionHeaderTint
 import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.LocalSyncUtils
 import com.metrolist.music.R
+import com.metrolist.music.ui.component.SonetCollectionPlayButton
 import com.metrolist.music.constants.HideExplicitKey
 import com.metrolist.music.db.entities.Playlist
 import com.metrolist.music.db.entities.PlaylistEntity
@@ -507,12 +508,7 @@ private fun OnlinePlaylistHeader(
         Surface(
             modifier =
                 Modifier
-                    .size(240.dp)
-                    .shadow(
-                        elevation = 24.dp,
-                        shape = RoundedCornerShape(24.dp),
-                        spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
-                    ),
+                    .size(204.dp),
             shape = RoundedCornerShape(24.dp),
         ) {
             AsyncImage(
@@ -528,7 +524,7 @@ private fun OnlinePlaylistHeader(
         Text(
             text = playlist.title,
             style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -681,8 +677,8 @@ private fun OnlinePlaylistHeader(
                 }
             }
 
-            // Play Button - Larger primary circular button
-            Surface(
+            // Primary playback action
+            SonetCollectionPlayButton(
                 onClick = {
                     if (!isListenTogetherGuest && songs.isNotEmpty()) {
                         playerConnection.playQueue(
@@ -695,22 +691,8 @@ private fun OnlinePlaylistHeader(
                         )
                     }
                 },
-                color = MaterialTheme.colorScheme.primary,
-                shape = CircleShape,
-                modifier = Modifier.size(72.dp),
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.play),
-                        contentDescription = stringResource(R.string.play),
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(32.dp),
-                    )
-                }
-            }
+                modifier = Modifier.weight(1f),
+            )
 
             // Menu Button - Smaller secondary button
             Surface(

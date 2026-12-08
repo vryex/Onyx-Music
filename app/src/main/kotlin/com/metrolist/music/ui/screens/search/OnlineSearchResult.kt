@@ -371,7 +371,11 @@ fun OnlineSearchResult(
                 .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background)
                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top)),
     ) {
-        // Google-style SearchBar with Material 3 design
+        Text(
+            stringResource(R.string.search),
+            style = MaterialTheme.typography.headlineLarge,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
+        )
         OutlinedTextField(
             value = query,
             onValueChange = { newQuery ->
@@ -421,7 +425,7 @@ fun OnlineSearchResult(
                     },
                 ),
             singleLine = true,
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(12.dp),
             colors =
                 OutlinedTextFieldDefaults.colors(
                     focusedContainerColor =
@@ -442,7 +446,7 @@ fun OnlineSearchResult(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
                     .focusRequester(focusRequester)
                     .onFocusChanged { focusState ->
                         if (focusState.isFocused) {

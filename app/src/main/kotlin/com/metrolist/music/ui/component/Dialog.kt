@@ -58,6 +58,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.metrolist.music.LocalNavController
 import com.metrolist.music.R
 import com.metrolist.music.ui.screens.settings.AccountSettings
+import com.metrolist.music.ui.theme.sonetDialogColor
 import kotlinx.coroutines.delay
 
 @Composable
@@ -77,8 +78,8 @@ fun DefaultDialog(
         Surface(
             modifier = Modifier.padding(24.dp),
             shape = RoundedCornerShape(24.dp),
-            color = AlertDialogDefaults.containerColor,
-            tonalElevation = AlertDialogDefaults.TonalElevation,
+            color = sonetDialogColor(AlertDialogDefaults.containerColor),
+            tonalElevation = 0.dp,
         ) {
             Column(
                 horizontalAlignment = horizontalAlignment,

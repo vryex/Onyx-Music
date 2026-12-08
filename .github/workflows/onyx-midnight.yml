@@ -1,7 +1,7 @@
 name: Sonet Release
 on:
   push:
-    branches: [feat/onyx-authkit-20261015, feat/onyx-liquid-v2]
+    branches: [feat/onyx-authkit-20261015, feat/onyx-liquid-v2, feat/sonet-black-glass]
     paths:
       - 'app/**'
       - 'innertube/**'
@@ -80,7 +80,7 @@ jobs:
           apk_file="$(find app/build/outputs/apk/izzy/release -name '*-unsigned.apk' -print -quit)"
           test -n "$apk_file"
           tools_dir="$ANDROID_HOME/build-tools/36.0.0"
-          "$tools_dir/zipalign" -p -f 4 "$apk_file" "$RUNNER_TEMP/onyx-aligned.apk"
+          "$tools_dir/zipalign" -P 16 -f 4 "$apk_file" "$RUNNER_TEMP/onyx-aligned.apk"
           "$tools_dir/apksigner" sign --ks "$signing_file" --ks-key-alias "$RELEASE_ALIAS" --ks-pass env:RELEASE_STORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD --out dist/Sonet.apk "$RUNNER_TEMP/onyx-aligned.apk"
           "$tools_dir/apksigner" verify --verbose --print-certs dist/Sonet.apk > dist/signature.txt
           "$tools_dir/aapt" dump badging dist/Sonet.apk > dist/package.txt
@@ -132,7 +132,12 @@ jobs:
           ram-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: false
-          script: python3 .github/scripts/onyx_smoke.py
+          script: |
+            if [ "$GITHUB_REF_NAME" = 'feat/sonet-black-glass' ]; then
+              adb shell wm size 1080x2340
+              adb shell wm density 420
+            fi
+            python3 .github/scripts/onyx_smoke.py
       - name: Upload screenshots and runtime logs
         if: always()
         uses: actions/upload-artifact@v4

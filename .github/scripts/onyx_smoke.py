@@ -1,3 +1,4 @@
+import os
 import re
 import subprocess
 import time
@@ -113,7 +114,18 @@ if not globals().get('VIDEO_PROBE_ONLY', False):
     tap_label(account, 'settings')
     settings = snapshot('01-settings')
     tap_label(settings, 'appearance')
-    snapshot('01-appearance')
+    appearance = snapshot('01-appearance')
+    if os.environ.get('GITHUB_REF_NAME') == 'feat/sonet-black-glass':
+        assert any(node.get('text') == 'Sonet Studio' for node in appearance.iter('node')), 'Sonet Studio is missing'
+        tap_label(scroll_to_label(appearance, 'player layout', '01-find-layout'), 'player layout')
+        picker = snapshot('01-studio-layout')
+        tap_label(picker, 'immersive')
+        changed = snapshot('01-studio-immersive')
+        assert any(node.get('text') == 'Immersive' for node in changed.iter('node')), 'Studio layout update was not applied'
+        tap_label(scroll_to_label(changed, 'restore appearance defaults', '01-find-reset'), 'restore appearance defaults')
+        defaults = scroll_to_label(snapshot('01-studio-reset'), 'player layout', '01-find-default-layout')
+        assert any(node.get('text') == 'Classic' for node in defaults.iter('node')), 'Studio defaults were not restored'
+
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
     time.sleep(1)
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
@@ -125,7 +137,7 @@ if not globals().get('VIDEO_PROBE_ONLY', False):
         root = library
         matches = []
         for node in root.iter('node'):
-            if node.get('text', '').lower() == tab:
+            if tab in (node.get('text', '').lower(), node.get('content-desc', '').lower()):
                 bounds = [int(v) for v in re.findall(r'\d+', node.get('bounds', ''))]
                 if len(bounds) == 4:
                     matches.append(bounds)

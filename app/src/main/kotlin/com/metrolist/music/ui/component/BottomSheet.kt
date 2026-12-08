@@ -183,6 +183,7 @@ class BottomSheetState(
     private val animatable: Animatable<Dp, AnimationVector1D>,
     private val onAnchorChanged: (Int) -> Unit,
     val collapsedBound: Dp,
+    private val elasticMotion: () -> Boolean,
 ) : DraggableState by draggableState {
     val dismissedBound: Dp
         get() = animatable.lowerBound!!
@@ -231,12 +232,16 @@ class BottomSheetState(
     }
 
     fun collapseSoft() {
-        collapse(spring(stiffness = Spring.StiffnessMediumLow))
+        collapse(softAnimation())
     }
 
     fun expandSoft() {
-        expand(spring(stiffness = Spring.StiffnessMediumLow))
+        expand(softAnimation())
     }
+
+    private fun softAnimation(): AnimationSpec<Dp> =
+        if (elasticMotion()) spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
+        else androidx.compose.animation.core.tween(280)
 
     fun dismiss() {
         onAnchorChanged(dismissedAnchor)
@@ -350,9 +355,11 @@ fun rememberBottomSheetState(
     expandedBound: Dp,
     collapsedBound: Dp = dismissedBound,
     initialAnchor: Int = dismissedAnchor,
+    elasticMotion: Boolean = false,
 ): BottomSheetState {
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
+    val useElasticMotion = androidx.compose.runtime.rememberUpdatedState(elasticMotion)
 
     var previousAnchor by rememberSaveable {
         mutableIntStateOf(initialAnchor)
@@ -381,7 +388,8 @@ fun rememberBottomSheetState(
             onAnchorChanged = { previousAnchor = it },
             coroutineScope = coroutineScope,
             animatable = animatable,
-            collapsedBound = collapsedBound
+            collapsedBound = collapsedBound,
+            elasticMotion = { useElasticMotion.value },
         )
     }
 }

@@ -11,14 +11,22 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -34,10 +42,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.metrolist.music.LocalDownloadUtil
 import com.metrolist.music.R
 import com.metrolist.music.constants.AudioExportFormatKey
@@ -52,6 +66,7 @@ import com.metrolist.music.playback.resolveExportOutputFormat
 import com.metrolist.music.playback.suggestedAudioFileName
 import com.metrolist.music.ui.component.DefaultDialog
 import com.metrolist.music.ui.component.Material3MenuItemData
+import com.metrolist.music.ui.utils.resize
 import com.metrolist.music.utils.rememberEnumPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -248,12 +263,6 @@ fun AudioExportDialog(
                     TextButton(onClick = onDismiss) {
                         Text(text = stringResource(R.string.cancel))
                     }
-                    TextButton(onClick = { chooseLocation() }) {
-                        Text(text = stringResource(R.string.choose_location))
-                    }
-                    TextButton(onClick = { startExportToDownloads() }) {
-                        Text(text = stringResource(R.string.save_to_downloads))
-                    }
                 }
                 AudioExportPhase.EXPORTING -> {
                     TextButton(
@@ -301,7 +310,37 @@ fun AudioExportDialog(
             }
         },
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        val colors = MaterialTheme.colorScheme
+        val availableHeight = LocalConfiguration.current.screenHeightDp.dp
+        Column(
+            modifier = Modifier.fillMaxWidth().heightIn(max = availableHeight * 0.64f)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            if (phase == AudioExportPhase.READY || phase == AudioExportPhase.EXPORTING) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    AsyncImage(
+                        mediaMetadata.thumbnailUrl?.resize(144, 144), null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp))
+                            .background(colors.surfaceContainerHigh),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            mediaMetadata.title, style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            mediaMetadata.artists.joinToString { it.name },
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
             when (phase) {
                 AudioExportPhase.PREPARING -> {
                     CircularProgressIndicator(modifier = Modifier.size(24.dp))
@@ -318,17 +357,24 @@ fun AudioExportDialog(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         AudioExportFormatChoice.entries.forEach { choice ->
+                            val selected = effectiveChoice == choice
+                            val rowShape = RoundedCornerShape(10.dp)
                             val enabled =
                                 choice != AudioExportFormatChoice.MP3 || mp3Available
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable(enabled = enabled) { formatChoice = choice }
-                                    .padding(vertical = 8.dp),
+                                    .padding(vertical = 3.dp)
+                                    .clip(rowShape)
+                                    .background(colors.surfaceContainerHigh)
+                                    .border(1.dp, if (selected) colors.primary else colors.outlineVariant, rowShape)
+                                    .selectable(selected, enabled = enabled, role = Role.RadioButton) { formatChoice = choice }
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
                             ) {
                                 RadioButton(
-                                    selected = effectiveChoice == choice,
+                                    selected = selected,
                                     onClick = null,
                                     enabled = enabled,
                                 )
@@ -377,6 +423,17 @@ fun AudioExportDialog(
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(text = "${total / 1_048_576} MB · .${outputFormat.extension}")
                         }
+                        Spacer(Modifier.height(16.dp))
+                        Button(
+                            onClick = { startExportToDownloads() },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        ) {
+                            Text(text = stringResource(R.string.save_to_downloads))
+                        }
+                        TextButton(onClick = { chooseLocation() }, modifier = Modifier.fillMaxWidth()) {
+                            Text(text = stringResource(R.string.choose_location))
+                        }
                     }
                 }
                 AudioExportPhase.EXPORTING -> {
@@ -384,12 +441,15 @@ fun AudioExportDialog(
                     val total = state?.totalBytes
                     val copied = state?.bytesCopied ?: 0L
                     if (total != null && total > 0L) {
-                        LinearProgressIndicator(
-                            progress = { (copied.toFloat() / total.toFloat()).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(text = "${(copied * 100L / total)}%")
+                        val fraction = (copied.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                        Row(
+                            Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(stringResource(R.string.exporting_audio), Modifier.weight(1f))
+                            Text("${(fraction * 100).toInt()}%", style = MaterialTheme.typography.titleMedium)
+                        }
+                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
                     } else {
                         CircularProgressIndicator(modifier = Modifier.size(24.dp))
                         Spacer(modifier = Modifier.height(12.dp))

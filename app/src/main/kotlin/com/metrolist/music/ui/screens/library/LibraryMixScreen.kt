@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -65,12 +66,14 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.metrolist.music.LocalPlayerAwareWindowInsets
+import com.metrolist.music.LocalDatabase
 import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
 import com.metrolist.music.constants.CONTENT_TYPE_HEADER
@@ -83,6 +86,7 @@ import com.metrolist.music.constants.MixSortDescendingKey
 import com.metrolist.music.constants.MixSortType
 import com.metrolist.music.constants.MixSortTypeKey
 import com.metrolist.music.constants.ShowCachedPlaylistKey
+import com.metrolist.music.constants.LibraryFilter
 import com.metrolist.music.constants.ShowDownloadedPlaylistKey
 import com.metrolist.music.constants.ShowLikedPlaylistKey
 import com.metrolist.music.constants.ShowTopPlaylistKey
@@ -98,7 +102,6 @@ import com.metrolist.music.extensions.normalizeForSearch
 import com.metrolist.music.extensions.reversed
 import com.metrolist.music.extensions.toMediaItem
 import com.metrolist.music.playback.queues.ListQueue
-import com.metrolist.music.ui.theme.onyxGlass
 import com.metrolist.music.ui.component.AlbumGridItem
 import com.metrolist.music.ui.component.AlbumListItem
 import com.metrolist.music.ui.component.ArtistGridItem
@@ -132,6 +135,7 @@ fun LibraryMixScreen(
     filterContent: @Composable () -> Unit,
     viewType: LibraryViewType,
     onViewTypeChange: (LibraryViewType) -> Unit,
+    onBrowseCategory: (LibraryFilter) -> Unit,
     viewModel: LibraryMixViewModel = hiltViewModel(),
 ) {
     val menuState = LocalMenuState.current
@@ -451,70 +455,68 @@ fun LibraryMixScreen(
         }
     }
 
+    val database = LocalDatabase.current
+    val likedCount by remember(database) { database.likedSongsCount() }.collectAsStateWithLifecycle(initialValue = null)
     val collectionOverview = @Composable {
+        val colors = MaterialTheme.colorScheme
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.filter_library),
-                    fontSize = 36.sp,
-                    lineHeight = 40.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = { navController.navigate("history") }) {
-                    Icon(painterResource(R.drawable.history), stringResource(R.string.history))
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-                if (showLikedPlaylist) {
+            Text(stringResource(R.string.filter_library), style = MaterialTheme.typography.headlineLarge)
+            Column(Modifier.fillMaxWidth()) {
+                listOf(
+                    Triple(LibraryFilter.SONGS, R.string.filter_songs, R.drawable.music_note),
+                    Triple(LibraryFilter.ALBUMS, R.string.filter_albums, R.drawable.album),
+                    Triple(LibraryFilter.ARTISTS, R.string.filter_artists, R.drawable.artist),
+                    Triple(LibraryFilter.PLAYLISTS, R.string.filter_playlists, R.drawable.queue_music),
+                ).forEach { (category, label, icon) ->
                     LibraryCollectionFeature(
-                        title = likedPlaylist.playlist.name,
-                        icon = R.drawable.favorite_border,
-                        prominent = true,
-                        artwork = com.metrolist.music.ui.component.rememberCollectionCover("liked"),
-                        modifier = Modifier.weight(1f),
-                        onClick = { navController.navigate("auto_playlist/liked") },
+                        title = stringResource(label),
+                        icon = icon,
+                        onClick = { onBrowseCategory(category) },
                     )
                 }
-                if (showDownloadedPlaylist || showCachedPlaylists || showTopPlaylists || showUploadedPlaylists) Column(
-                    modifier = Modifier.weight(1.15f)
-                        .onyxGlass(RoundedCornerShape(24.dp), showBorder = false),
-                ) {
-                    if (showDownloadedPlaylist) LibraryCollectionFeature(
-                        title = downloadPlaylist.playlist.name, icon = R.drawable.offline,
-                        onClick = { navController.navigate("auto_playlist/downloaded") },
-                    )
-                    if (showCachedPlaylists) LibraryCollectionFeature(
-                        title = cachedPlaylist.playlist.name, icon = R.drawable.cached,
-                        onClick = { navController.navigate("cache_playlist/cached") },
-                    )
-                    if (showTopPlaylists) LibraryCollectionFeature(
-                        title = topPlaylist.playlist.name, icon = R.drawable.trending_up,
-                        onClick = { navController.navigate("top_playlist/$topSize") },
-                    )
-                    if (showUploadedPlaylists) LibraryCollectionFeature(
-                        title = uploadedPlaylist.playlist.name, icon = R.drawable.upload,
-                        onClick = { navController.navigate("auto_playlist/uploaded") },
-                    )
-                }
+                if (showLikedPlaylist) LibraryCollectionFeature(
+                    title = likedPlaylist.playlist.name,
+                    icon = R.drawable.favorite_border,
+                    subtitle = likedCount?.let { pluralStringResource(R.plurals.n_song, it, it) },
+                    onClick = { navController.navigate("auto_playlist/liked") },
+                )
+                if (showDownloadedPlaylist) LibraryCollectionFeature(
+                    title = downloadPlaylist.playlist.name,
+                    icon = R.drawable.offline,
+                    onClick = { navController.navigate("auto_playlist/downloaded") },
+                )
+                LibraryCollectionFeature(
+                    title = stringResource(R.string.history),
+                    icon = R.drawable.history,
+                    showDivider = showCachedPlaylists || showTopPlaylists || showUploadedPlaylists,
+                    onClick = { navController.navigate("history") },
+                )
+                if (showCachedPlaylists) LibraryCollectionFeature(
+                    title = cachedPlaylist.playlist.name, icon = R.drawable.cached,
+                    showDivider = showTopPlaylists || showUploadedPlaylists,
+                    onClick = { navController.navigate("cache_playlist/cached") },
+                )
+                if (showTopPlaylists) LibraryCollectionFeature(
+                    title = topPlaylist.playlist.name, icon = R.drawable.trending_up,
+                    showDivider = showUploadedPlaylists,
+                    onClick = { navController.navigate("top_playlist/$topSize") },
+                )
+                if (showUploadedPlaylists) LibraryCollectionFeature(
+                    title = uploadedPlaylist.playlist.name, icon = R.drawable.upload, showDivider = false,
+                    onClick = { navController.navigate("auto_playlist/uploaded") },
+                )
             }
             LibraryCollectionFeature(
                 title = stringResource(R.string.spotify_import_title),
                 icon = R.drawable.library_music,
+                showDivider = false,
                 onClick = { navController.navigate("spotify_import") },
-                modifier = Modifier.fillMaxWidth()
-                    .onyxGlass(RoundedCornerShape(24.dp), showBorder = false)
+                modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceContainerLow)
                     .semantics { testTagsAsResourceId = true }.testTag("sonet_spotify_entry"),
-            )
-            Text(
-                text = stringResource(R.string.from_your_library),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(top = 16.dp),
             )
         }
     }
@@ -771,7 +773,7 @@ fun LibraryMixScreen(
                     state = lazyGridState,
                     columns =
                         GridCells.Adaptive(
-                            minSize = GridThumbnailHeight + if (gridItemSize == GridItemSize.BIG) 24.dp else (-24).dp,
+                            minSize = if (gridItemSize == GridItemSize.BIG) 126.dp else 104.dp,
                         ),
                     contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
                 ) {
@@ -981,53 +983,25 @@ private fun LibraryCollectionFeature(
     icon: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    prominent: Boolean = false,
-    artwork: String? = null,
+    subtitle: String? = null,
+    showDivider: Boolean = true,
 ) {
-    val shape = RoundedCornerShape(24.dp)
-    if (prominent) {
-        Box(
-            modifier = modifier.height(190.dp).clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .clickable(onClick = onClick),
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 14.dp, vertical = 8.dp),
         ) {
-            if (artwork != null) coil3.compose.AsyncImage(
-                artwork, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
-                listOf(androidx.compose.ui.graphics.Color.Transparent, androidx.compose.ui.graphics.Color.Black.copy(alpha = .9f)),
-            )))
-            Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                Icon(painterResource(icon), null, Modifier.size(32.dp), tint = androidx.compose.ui.graphics.Color.White)
-                Text(title, style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Medium, maxLines = 2, color = androidx.compose.ui.graphics.Color.White)
-                Icon(painterResource(R.drawable.arrow_forward), null, Modifier.size(18.dp), tint = androidx.compose.ui.graphics.Color.White)
+            Icon(painterResource(icon), null, Modifier.size(22.dp), tint = colors.onSurface)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                if (subtitle != null) Text(
+                    subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                )
             }
+            Icon(painterResource(R.drawable.navigate_next), null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
         }
-        return
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = modifier.fillMaxWidth()
-            .clickable(onClick = onClick)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        Icon(
-            painter = painterResource(icon), contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp),
-        )
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Normal,
-            modifier = Modifier.weight(1f),
-            maxLines = 2,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        )
-
+        if (showDivider) HorizontalDivider(Modifier.padding(start = 48.dp, end = 14.dp))
     }
 }

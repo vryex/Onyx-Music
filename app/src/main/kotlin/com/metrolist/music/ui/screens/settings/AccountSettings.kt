@@ -6,7 +6,11 @@
 package com.metrolist.music.ui.screens.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,12 +20,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -39,6 +43,7 @@ import com.metrolist.music.utils.reportException
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -46,6 +51,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
@@ -109,7 +116,7 @@ fun AccountSettings(
 
     Column(
         modifier = Modifier
-            .background(androidx.compose.ui.graphics.Color(0xFF101010))
+            .background(MaterialTheme.colorScheme.surface)
             .padding(16.dp)
             .verticalScroll(rememberScrollState())
     ) {
@@ -255,56 +262,80 @@ fun AccountSettings(
             )
         }
 
-        Material3SettingsGroup(
-            items = listOfNotNull(
-                Material3SettingsItem(
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (isLoggedIn && accountImageUrl != null) {
-                                AsyncImage(
-                                    model = accountImageUrl,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(40.dp).clip(CircleShape)
-                                )
-
-                                Spacer(Modifier.width(12.dp))
-                            }
-
-                            Text(
-                                text = if (isLoggedIn) accountName else stringResource(R.string.action_login),
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(24.dp),
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surfaceContainer),
+                            ),
+                        )
+                        .clickable {
+                            onClose()
+                            navController.navigate(if (isLoggedIn) "account" else "login")
+                        }
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier.size(if (isLoggedIn) 88.dp else 56.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(if (isLoggedIn) R.drawable.person else R.drawable.sonet_mark),
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (isLoggedIn && !accountImageUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = accountImageUrl,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
                             )
                         }
-                    },
-                    icon = if (!isLoggedIn) painterResource(R.drawable.login) else null,
-                    trailingContent = {
-                        if (isLoggedIn) {
-                            OutlinedButton(
-                                onClick = {
-                                    Timber.d("[LOGOUT] User clicked logout button, showing dialog")
-                                    showLogoutDialog = true
-                                },
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                )
-                            ) {
-                                Text(stringResource(R.string.action_logout))
-                            }
-                        }
-                    },
-                    onClick = {
-                        onClose()
-                        if (isLoggedIn) {
-                            navController.navigate("account")
-                        } else {
-                            navController.navigate("login")
-                        }
                     }
-                ),
+                    Text(
+                        text = if (isLoggedIn) accountNamePref.ifBlank { accountName } else stringResource(R.string.action_login),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (isLoggedIn && accountChannelHandle.isNotBlank()) {
+                        Text(
+                            accountChannelHandle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 if (isLoggedIn) {
+                    TextButton(
+                        modifier = Modifier.padding(bottom = 4.dp),
+                        onClick = { showLogoutDialog = true },
+                    ) {
+                        Text(stringResource(R.string.action_logout))
+                    }
+                }
+            }
+        }
+
+        if (isLoggedIn) {
+            Spacer(Modifier.height(8.dp))
+            Material3SettingsGroup(
+                items = listOf(
                     Material3SettingsItem(
                         title = { Text(stringResource(R.string.switch_youtube_channel)) },
                         icon = painterResource(R.drawable.account),
@@ -312,11 +343,11 @@ fun AccountSettings(
                             onClose()
                             navController.navigate("switch_channel")
                         },
-                    )
-                } else null,
-            ),
-            useLowContrast = true
-        )
+                    ),
+                ),
+                useLowContrast = true,
+            )
+        }
 
         Spacer(Modifier.height(8.dp))
 
@@ -407,6 +438,22 @@ fun AccountSettings(
                         }
                     )
                 )
+                listOf(
+                    Triple(R.string.appearance, R.drawable.palette, "settings/appearance"),
+                    Triple(R.string.spotify_import_title, R.drawable.library_music, "spotify_import"),
+                    Triple(R.string.about, R.drawable.info, "settings/about"),
+                ).forEach { (title, icon, route) ->
+                    add(
+                        Material3SettingsItem(
+                            title = { Text(stringResource(title)) },
+                            icon = painterResource(icon),
+                            onClick = {
+                                onClose()
+                                navController.navigate(route)
+                            },
+                        ),
+                    )
+                }
                 add(
                     Material3SettingsItem(
                         title = { Text(stringResource(R.string.settings)) },

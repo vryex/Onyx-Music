@@ -7,6 +7,14 @@
 
 package com.metrolist.music.ui.player
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import com.metrolist.music.constants.DynamicThemeKey
+import com.metrolist.music.constants.SonetElasticMotionKey
+import com.metrolist.music.ui.theme.sonetGlass
+
 import com.metrolist.music.ui.theme.onArtworkColor
 import com.metrolist.music.ui.theme.readableArtworkAccent
 import com.metrolist.music.ui.theme.rememberArtworkTones
@@ -75,6 +83,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -229,10 +238,11 @@ private fun NewMiniPlayer(
     var dragStartTime by remember { mutableLongStateOf(0L) }
     var totalDragDistance by remember { mutableFloatStateOf(0f) }
 
-    val animationSpec =
-        remember {
-            spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow)
-        }
+    val elastic by rememberPreference(SonetElasticMotionKey, true)
+    val animationSpec = remember(elastic) {
+        if (elastic) spring<Float>(dampingRatio = 0.80f, stiffness = Spring.StiffnessLow)
+        else tween<Float>(220)
+    }
 
     val autoSwipeThreshold =
         remember(swipeSensitivity) {
@@ -240,17 +250,21 @@ private fun NewMiniPlayer(
         }
 
 
+    val dynamicColors by rememberPreference(DynamicThemeKey, true)
     val artworkTones by rememberArtworkTones(mediaMetadata?.thumbnailUrl)
+    val defaultAccent = MaterialTheme.colorScheme.primary
     val playButtonColor by animateColorAsState(
-        remember(artworkTones.accent) { readableArtworkAccent(artworkTones.accent) },
-        tween(350), label = "miniAccent",
+        if (dynamicColors) remember(artworkTones.accent) { readableArtworkAccent(artworkTones.accent) } else defaultAccent,
+        tween(250), label = "miniAccent",
     )
     val miniOnArtworkColor = MaterialTheme.colorScheme.onSurface
-    val miniSurface = MaterialTheme.colorScheme.surfaceContainer
-    val isEffectivelyPlaying by playerConnection.isEffectivelyPlaying.collectAsStateWithLifecycle()
+    val surface = MaterialTheme.colorScheme.surfaceContainerHigh
+    val miniSurface = if (dynamicColors) lerp(surface, artworkTones.surface, 0.14f) else surface
     val primaryColor = MaterialTheme.colorScheme.primary
     val outlineColor = MaterialTheme.colorScheme.outline
     val errorColor = MaterialTheme.colorScheme.primary
+    val previousLabel = stringResource(R.string.onyx_previous_track)
+    val nextLabel = stringResource(R.string.onyx_next_track)
 
     Box(
         modifier =
@@ -258,7 +272,7 @@ private fun NewMiniPlayer(
                 .fillMaxWidth()
                 .height(MiniPlayerHeight)
                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 12.dp)
                 .let { baseModifier ->
                     if (swipeThumbnail) {
                         baseModifier.pointerInput(Unit) {
@@ -327,48 +341,53 @@ private fun NewMiniPlayer(
             modifier =
                 Modifier
                     .then(if (isTabletLandscape) Modifier.width(500.dp).align(Alignment.Center) else Modifier.fillMaxWidth())
-                    .height(56.dp)
+                    .height(60.dp)
+                    .align(Alignment.Center)
                     .offset { IntOffset(offsetXAnimatable.value.roundToInt(), 0) }
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(miniSurface)
-                    .border(1.dp, Color(0xFFF5F5F7).copy(alpha = 0.20f), RoundedCornerShape(24.dp))
+                    .sonetGlass(CircleShape, miniSurface)
                     .drawWithContent {
                         drawContent()
-                        val y = size.height - 2.dp.toPx()
+                        val y = size.height - 1.dp.toPx()
                         val inset = 20.dp.toPx()
                         val start = Offset(inset, y)
                         val end = Offset(size.width - inset, y)
-                        drawLine(outlineColor.copy(alpha = 0.25f), start, end, 3.dp.toPx(), StrokeCap.Round)
+                        drawLine(outlineColor.copy(alpha = 0.25f), start, end, 1.dp.toPx(), StrokeCap.Round)
                         val fraction = progressState.progress
                         val progressEnd = if (layoutDirection == LayoutDirection.Rtl) start else end
                         val progressStart = if (layoutDirection == LayoutDirection.Rtl) end else start
-                        drawLine(playButtonColor, progressStart, progressStart + (progressEnd - progressStart) * fraction, 3.dp.toPx(), StrokeCap.Round)
+                        drawLine(playButtonColor, progressStart, progressStart + (progressEnd - progressStart) * fraction, 1.dp.toPx(), StrokeCap.Round)
                     }
                     .clickable(
                         interactionSource = interactionSource,
                         indication = LocalIndication.current,
                         onClick = onClick
-                    ),
+                    )
+                    .semantics {
+                        if (swipeThumbnail) customActions = buildList {
+                            if (canSkipPrevious) add(CustomAccessibilityAction(previousLabel) {
+                                playerConnection.player.seekToPreviousMediaItem()
+                                true
+                            })
+                            if (canSkipNext) add(CustomAccessibilityAction(nextLabel) {
+                                playerConnection.seekToNext()
+                                true
+                            })
+                        }
+                    },
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp),
             ) {
-                Box(
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(24.dp))
-                        .background(playButtonColor),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LegacyPlayPauseButton(
-                        playbackState = playbackState,
-                        isCasting = isCasting,
-                        castHandler = castHandler,
-                        playerConnection = playerConnection,
-                        listenTogetherManager = listenTogetherManager,
-                        contentColor = onArtworkColor(playButtonColor),
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
+                AsyncImage(
+                    model = mediaMetadata?.thumbnailUrl?.resize(120, 120),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.padding(start = 4.dp).size(44.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                )
+                Spacer(Modifier.width(10.dp))
                 NewMiniPlayerSongInfo(
                     mediaMetadata = mediaMetadata,
                     onSurfaceColor = miniOnArtworkColor,
@@ -379,70 +398,29 @@ private fun NewMiniPlayer(
                     Icon(painterResource(R.drawable.cast_connected), "Casting",
                         modifier = Modifier.size(18.dp), tint = primaryColor)
                 }
-                IconButton(
+                if (!swipeThumbnail) IconButton(
                     enabled = canSkipPrevious && !isListenTogetherGuest,
                     onClick = { playerConnection.player.seekToPreviousMediaItem() },
                 ) {
                     Icon(painterResource(R.drawable.skip_previous), stringResource(R.string.onyx_previous_track),
                         tint = miniOnArtworkColor.copy(alpha = 0.65f))
                 }
-                IconButton(
+                LegacyPlayPauseButton(
+                    playbackState = playbackState,
+                    isCasting = isCasting,
+                    castHandler = castHandler,
+                    playerConnection = playerConnection,
+                    listenTogetherManager = listenTogetherManager,
+                    contentColor = miniOnArtworkColor,
+                )
+                if (!swipeThumbnail) IconButton(
                     enabled = canSkipNext && !isListenTogetherGuest,
                     onClick = { playerConnection.seekToNext() },
                 ) {
                     Icon(painterResource(R.drawable.skip_next), stringResource(R.string.onyx_next_track),
                         tint = miniOnArtworkColor.copy(alpha = 0.65f))
                 }
-                Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp))) {
-                    AsyncImage(
-                        model = mediaMetadata?.thumbnailUrl?.resize(120, 120),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    // Cheap playing indicator layered on the existing thumbnail;
-                    // it uses no extra row width and disappears when playback pauses.
-                    if (isEffectivelyPlaying) {
-                        Box(
-                            Modifier.align(Alignment.BottomEnd).size(19.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            // Floating white bars directly over the cover: no dark pill.
-                            MiniPlayingEqualizer(Modifier.size(12.dp), miniOnArtworkColor)
-                        }
-                    }
-                }
-                Spacer(Modifier.width(6.dp))
             }
-        }
-    }
-}
-
-/** Mini audio equalizer, drawn only during playback (no parent recomposition). */
-@Composable
-private fun MiniPlayingEqualizer(modifier: Modifier = Modifier, color: Color = Color.White) {
-    val transition = rememberInfiniteTransition(label = "miniEqualizer")
-    val phase = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.2831855f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1050, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "equalizerPhase",
-    )
-    Canvas(modifier) {
-        for (index in 0..2) {
-            val amplitude = (sin(phase.value + index * 1.9f) + 1f) * 0.5f
-            val barHeight = size.height * (0.29f + amplitude * 0.62f)
-            val x = size.width * (index + 1) / 4f
-            drawLine(
-                color = color,
-                start = Offset(x, size.height - barHeight),
-                end = Offset(x, size.height),
-                strokeWidth = 1.6.dp.toPx(),
-                cap = StrokeCap.Round,
-            )
         }
     }
 }

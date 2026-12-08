@@ -5,12 +5,18 @@
 
 package com.metrolist.music.ui.component
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import com.metrolist.music.ui.theme.sonetGlass
+
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,30 +25,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
-import com.metrolist.music.ui.theme.onyxGlass
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.clickable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,8 +44,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -169,39 +160,17 @@ fun AppNavigationBar(
     onSearchLongClick: (() -> Unit)? = null,
     onHomeLongHold: (() -> Unit)? = null,
 ) {
-    val selectedIndex = navigationItems.indexOfFirst {
-        isRouteSelected(currentRoute, it.route, navigationItems)
-    }
-    val selectionPosition = animateFloatAsState(
-        targetValue = selectedIndex.coerceAtLeast(0).toFloat(),
-        animationSpec = tween(300, easing = FastOutSlowInEasing),
-        label = "dock selection position",
-    )
+    val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val viewConfiguration = LocalViewConfiguration.current
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = if (slimNav) 0.dp else 3.dp)
-            .onyxGlass(RoundedCornerShape(50))
-            .padding(horizontal = 5.dp, vertical = 2.dp)
-            .drawBehind {
-                if (selectedIndex >= 0 && navigationItems.isNotEmpty()) {
-                    val gap = 3.dp.toPx()
-                    val itemWidth = (size.width - gap * (navigationItems.size - 1)) / navigationItems.size
-                    val position = if (layoutDirection == LayoutDirection.Rtl)
-                        navigationItems.lastIndex - selectionPosition.value
-                    else selectionPosition.value
-                    drawRoundRect(
-                        color = Color.White.copy(alpha = 0.12f),
-                        topLeft = Offset(position * (itemWidth + gap) + 3.dp.toPx(), 3.dp.toPx()),
-                        size = Size((itemWidth - 6.dp.toPx()).coerceAtLeast(0f), (size.height - 6.dp.toPx()).coerceAtLeast(0f)),
-                        cornerRadius = CornerRadius(20.dp.toPx()),
-                    )
-                }
-            },
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .sonetGlass(CircleShape, colors.surfaceContainer)
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         navigationItems.forEach { screen ->
@@ -232,11 +201,10 @@ fun AppNavigationBar(
                     }
                 }
             }
-            val tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+            val tint = if (selected) colors.onSurface else colors.onSurfaceVariant
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(50))
                     .selectable(
                         selected = selected,
                         role = Role.Tab,
@@ -255,7 +223,7 @@ fun AppNavigationBar(
                     painter = painterResource(
                         if (selected) screen.iconIdActive else screen.iconIdInactive
                     ),
-                    contentDescription = stringResource(screen.titleId),
+                    contentDescription = if (slimNav) stringResource(screen.titleId) else null,
                     tint = tint,
                     modifier = Modifier.size(22.dp),
                 )

@@ -178,6 +178,10 @@ import com.metrolist.music.constants.PauseSearchHistoryKey
 import com.metrolist.music.constants.PreferredLyricsProvider
 import com.metrolist.music.constants.PreferredLyricsProviderKey
 import com.metrolist.music.constants.PureBlackKey
+import com.metrolist.music.constants.SonetElasticMotionKey
+import com.metrolist.music.ui.theme.LocalSonetGlass
+import com.metrolist.music.ui.theme.rememberSonetGlass
+import com.metrolist.music.ui.theme.sonetGlassSource
 import com.metrolist.music.constants.SYSTEM_DEFAULT
 import com.metrolist.music.constants.SelectedThemeColorKey
 import com.metrolist.music.constants.SimpMusicMigrationDoneKey
@@ -638,12 +642,18 @@ class MainActivity : FragmentActivity() {
             }
         }
 
-        val useDarkTheme = true
-        LaunchedEffect(Unit) { setSystemBarAppearance(true) }
+        val darkMode by rememberEnumPreference(DarkModeKey, DarkMode.ON)
+        val useDarkTheme = when (darkMode) {
+            DarkMode.ON -> true
+            DarkMode.OFF -> false
+            DarkMode.AUTO -> isSystemInDarkTheme()
+        }
+        LaunchedEffect(useDarkTheme) { setSystemBarAppearance(useDarkTheme) }
 
         val enableLandscapeScaling by rememberPreference(EnableLandscapeScalingKey, defaultValue = false)
         val userDensityScale by rememberPreference(DensityScaleKey, defaultValue = 1f)
-        val pureBlack = false
+        val pureBlackPreference by rememberPreference(PureBlackKey, defaultValue = true)
+        val pureBlack = useDarkTheme && pureBlackPreference
 
         val (selectedThemeColorInt) = rememberPreference(SelectedThemeColorKey, defaultValue = DefaultThemeColor.toArgb())
         val selectedThemeColor = Color(selectedThemeColorInt)
@@ -722,7 +732,7 @@ class MainActivity : FragmentActivity() {
                     navigationItems.mapIndexed { i, s -> s.route to i }.toMap()
                 }
                 val (forceBottomNav) = rememberPreference(ForceBottomNavBarKey, defaultValue = false)
-                val (slimNav) = rememberPreference(SlimNavBarKey, defaultValue = false)
+                val (slimNav) = rememberPreference(SlimNavBarKey, defaultValue = true)
                 val useNewMiniPlayerDesign = true
                 val (defaultOpenTabInt) = rememberPreference(DefaultOpenTabKey, defaultValue = NavigationTab.HOME.name)
                 val defaultOpenTab = remember(defaultOpenTabInt) {
@@ -791,9 +801,9 @@ class MainActivity : FragmentActivity() {
 
                 val shouldShowNavigationBar =
                     remember(currentRoute, navigationItemRoutes) {
-                        currentRoute == null ||
-                            navigationItemRoutes.contains(currentRoute) ||
-                            currentRoute!!.startsWith("search/")
+                        val route = currentRoute?.substringBefore('/')
+                        currentRoute == null || currentRoute in navigationItemRoutes ||
+                            route in setOf("search", "album", "artist", "local_playlist", "online_playlist", "auto_playlist", "account")
                     }
 
                 val isLandscape = configuration.containerDpSize.width > configuration.containerDpSize.height
@@ -814,8 +824,10 @@ class MainActivity : FragmentActivity() {
                     label = "navBarHeight",
                 )
 
+                val elasticMotion by rememberPreference(SonetElasticMotionKey, true)
                 val playerBottomSheetState =
                     rememberBottomSheetState(
+                        elasticMotion = elasticMotion,
                         dismissedBound = 0.dp,
                         collapsedBound =
                             bottomInset +
@@ -842,7 +854,7 @@ class MainActivity : FragmentActivity() {
                         if (shouldShowNavigationBar && !showRail) {
                             bottom += NavigationBarHeight
                         }
-                        if (!playerBottomSheetState.isDismissed) bottom += MiniPlayerHeight
+                        if (!playerBottomSheetState.isDismissed) bottom += MiniPlayerHeight + MiniPlayerBottomSpacing
                         windowsInsets
                             .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
                             .add(WindowInsets(top = AppBarHeight, bottom = bottom))
@@ -977,17 +989,6 @@ class MainActivity : FragmentActivity() {
                     onDispose { removeOnNewIntentListener(listener) }
                 }
 
-                val currentTitleRes =
-                    remember(navBackStackEntry) {
-                        when (navBackStackEntry?.destination?.route) {
-                            Screens.Home.route -> R.string.home
-                            Screens.Search.route -> R.string.search
-                            Screens.Library.route -> R.string.filter_library
-                            Screens.ListenTogether.route -> R.string.together
-                            else -> null
-                        }
-                    }
-
                 var showAccountDialog by remember { mutableStateOf(false) }
 
                 val pauseListenHistory by rememberPreference(PauseListenHistoryKey, defaultValue = false)
@@ -997,10 +998,12 @@ class MainActivity : FragmentActivity() {
                         !(pauseListenHistory && eventCount == 0)
                     }
 
-                val baseBg = com.metrolist.music.ui.theme.MidnightCanvas
+                val glass = rememberSonetGlass()
+                val baseBg = MaterialTheme.colorScheme.background
                 val artistNameAliases by ArtistNameAliases.aliases.collectAsStateWithLifecycle()
 
                 CompositionLocalProvider(
+                    LocalSonetGlass provides glass,
                     LocalDatabase provides database,
                     LocalNavController provides navController,
                     LocalContentColor provides if (pureBlack) Color.White else contentColorFor(MaterialTheme.colorScheme.surface),
@@ -1040,9 +1043,9 @@ class MainActivity : FragmentActivity() {
                                 exit = ExitTransition.None,
                             ) {
                                 Row {
-                                    androidx.compose.material3.CenterAlignedTopAppBar(
+                                    TopAppBar(
                                         title = { OnyxBrand() },
-                                        navigationIcon = {
+                                        actions = {
                                             IconButton(onClick = { showAccountDialog = true }) {
                                                 BadgedBox(badge = {
                                                     if (latestVersionName != BuildConfig.BASE_VERSION_NAME) Badge()
@@ -1051,15 +1054,13 @@ class MainActivity : FragmentActivity() {
                                                         AsyncImage(
                                                             model = accountImageUrl,
                                                             contentDescription = stringResource(R.string.account),
-                                                            modifier = Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)),
+                                                            modifier = Modifier.size(28.dp).clip(CircleShape),
                                                         )
                                                     } else {
                                                         Icon(painterResource(R.drawable.account), stringResource(R.string.account))
                                                     }
                                                 }
                                             }
-                                        },
-                                        actions = {
                                             var utilityMenu by remember { mutableStateOf(false) }
                                             Box {
                                                 IconButton(onClick = { utilityMenu = true }) {
@@ -1295,7 +1296,7 @@ class MainActivity : FragmentActivity() {
                                 .onyxBackdrop()
                                 .nestedScroll(topAppBarScrollBehavior.nestedScrollConnection),
                     ) {
-                        Row(Modifier.fillMaxSize()) {
+                        Row(Modifier.fillMaxSize().sonetGlassSource(glass)) {
                             val onRailItemClick: (Screens, Boolean) -> Unit =
                                 remember(navController, coroutineScope, topAppBarScrollBehavior, playerBottomSheetState) {
                                     { screen: Screens, isSelected: Boolean ->
