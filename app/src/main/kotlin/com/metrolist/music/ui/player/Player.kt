@@ -877,9 +877,14 @@ fun BottomSheetPlayer(
             // The title and artists are centered on the full screen width.
             // A spacer the same width as the action buttons balances them
             // on the left, so the text does not shift towards the right.
-            // Two buttons in the normal player, three with inline lyrics.
+            // With inline lyrics there are three buttons (144 dp) plus the
+            // cover slot (52 dp): balancing them would leave ~40 dp for
+            // the text on a phone, so the title collapsed to one letter
+            // ("Not Allowed" showed as "N", "TV Girl" as "..."). In lyrics
+            // mode there is no balancing spacer; the text is centered in
+            // the space between the left edge and the buttons instead.
             val actionsWidth by animateDpAsState(
-                if (showInlineLyrics) 144.dp else 96.dp,
+                if (showInlineLyrics) 0.dp else 96.dp,
                 tween(320), label = "metadataActionsSlot",
             )
             Row(

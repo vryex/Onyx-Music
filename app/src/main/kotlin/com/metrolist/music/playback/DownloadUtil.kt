@@ -737,9 +737,9 @@ constructor(
      * [MaterializedExport.mp3FallbackToM4a] so the UI can tell the user.
      * Materializing itself failing (network, no space) is reported as a
      * failure, exactly like a failed copy used to be.
-     * While transcoding, progress is reported as indeterminate — the
-     * output size is not known up front — so the UI shows a spinner
-     * instead of a frozen bar.
+     * Progress covers the whole step as one 0-100% bar: the download
+     * fills the first half and the transcode the second half, so the
+     * dialog never jumps back to 0% when encoding starts.
      */
     private suspend fun materializeExportFile(
         prepared: PreparedAudioExport,
@@ -756,13 +756,20 @@ constructor(
                     totalBytes = prepared.contentLength,
                 ),
             )
+            // Resolve the output format up front: when the export will
+            // transcode (MP3/M4A), the dialog bar covers download and
+            // transcode as one 0-100% run (download 0-50%, transcode
+            // 50-100%) instead of filling twice, which read as the
+            // export restarting and feeling slow.
+            val targetFormat = resolveExportOutputFormat(prepared.format, exportFormatChoice)
+            val needsTranscode = targetFormat != prepared.format
             sourceFile.outputStream().use { out ->
                 val bytesCopied = copyPreparedAudio(prepared, out) { copied ->
                     updateAudioExport(
                         songId,
                         AudioExportState(
                             AudioExportStatus.EXPORTING,
-                            bytesCopied = copied,
+                            bytesCopied = if (needsTranscode) copied / 2 else copied,
                             totalBytes = prepared.contentLength,
                         ),
                     )
@@ -780,7 +787,6 @@ constructor(
                     )
                 }
             }
-            val targetFormat = resolveExportOutputFormat(prepared.format, exportFormatChoice)
             if (targetFormat == prepared.format) {
                 embedExportMetadata(sourceFile, prepared.format, mediaMetadata)
                 return Result.success(MaterializedExport(sourceFile, prepared.format))
@@ -791,20 +797,28 @@ constructor(
             val mp3Fallback = targetFormat == MP3_EXPORT_FORMAT && !isMp3ExportAvailable()
             val effectiveFormat = if (mp3Fallback) M4A_EXPORT_FORMAT else targetFormat
             // The transcode reports its fraction of the song done; map it
-            // onto the source file's bytes so the dialog shows a moving
-            // bar while decoding and encoding instead of a spinner.
+            // onto the second half of the bar (the download filled the
+            // first half) so the dialog keeps moving 0-100% once instead
+            // of restarting at 0% when encoding starts.
             val sourceLength = sourceFile.length()
             val reportTranscode = { fraction: Float ->
                 updateAudioExport(
                     songId,
                     AudioExportState(
                         AudioExportStatus.EXPORTING,
-                        bytesCopied = (fraction * sourceLength).toLong(),
+                        bytesCopied = (sourceLength * (0.5f + fraction * 0.5f)).toLong(),
                         totalBytes = sourceLength,
                     ),
                 )
             }
-            updateAudioExport(songId, AudioExportState(AudioExportStatus.EXPORTING, totalBytes = sourceLength))
+            updateAudioExport(
+                songId,
+                AudioExportState(
+                    AudioExportStatus.EXPORTING,
+                    bytesCopied = sourceLength / 2,
+                    totalBytes = sourceLength,
+                ),
+            )
             val outputFile =
                 File(tempDir, "$songId-output-${System.nanoTime()}.${effectiveFormat.extension}")
             // Cancellation must still cancel the export, not silently fall
